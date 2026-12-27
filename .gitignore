@@ -1,0 +1,12 @@
+.android-sdk/
+.github-checkout/
+.signing/
+.emulator/
+.idea/
+.gradle/
+build/
+local.properties
+*.iml
+*.jks
+*.keystore
+*.idsig

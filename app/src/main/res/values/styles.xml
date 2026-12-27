@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">Medicine Reminder</string>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:colorAccent">#4B563D</item>
+        <item name="android:windowBackground">#F5EFE4</item>
+        <item name="android:statusBarColor">#F5EFE4</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">#F5EFE4</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+    <style name="AppThemeDark" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:colorAccent">#CDCFAF</item>
+        <item name="android:windowBackground">#211B17</item>
+        <item name="android:statusBarColor">#211B17</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:navigationBarColor">#211B17</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+</resources>
