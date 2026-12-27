@@ -11,6 +11,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -37,6 +38,8 @@ public final class MainActivity extends Activity {
     private ScrollView scroller;
     private MedicineEditor editor;
     private String todayState = "";
+    private String takenName;
+    private long takenUntil;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -111,7 +114,11 @@ public final class MainActivity extends Activity {
 
     private String todayState() {
         return Instant.now().getEpochSecond() / 60 + "/" + ZoneId.systemDefault()
-                + "/" + RingingService.isRinging();
+                + "/" + RingingService.revision() + "/" + store.followUpRevision() + "/" + showTaken();
+    }
+
+    private boolean showTaken() {
+        return takenName != null && SystemClock.uptimeMillis() < takenUntil;
     }
 
     private void showTab(int selection, boolean animate, boolean keepScroll) {
@@ -153,13 +160,33 @@ public final class MainActivity extends Activity {
                 Locale.getDefault())), 15, ui.muted, false), 0);
 
         List<Medicine> list = store.all();
-        if (RingingService.isRinging()) {
+        Instant now = Instant.now();
+        ZoneId zone = ZoneId.systemDefault();
+        List<FollowUpSchedule.Dose> pending = FollowUpSchedule.pending(store.followUps(), now.toEpochMilli());
+        List<AlarmEvent> ringingFollowUps = RingingService.followUpAlarms();
+        if (RingingService.isRinging() && RingingService.alarmCount() > ringingFollowUps.size()) {
             ui.gap(content, ui.button("Stop all alarm sounds", "danger", () -> {
                 RingingService.silence();
                 showTab(0, false, true);
             }), 8);
         }
-        showNext(content, list, date);
+        if (showTaken()) {
+            LinearLayout card = ui.glass();
+            card.addView(ui.heading(takenName + " marked as taken", 19));
+            ui.gap(card, ui.copy("Follow-up canceled", 15, ui.muted, false), 3);
+            ui.gap(content, card, 9);
+        }
+        for (AlarmEvent event : ringingFollowUps) {
+            showRingingFollowUp(content, event);
+            if (event.followUp.mainAt == event.followUp.dueAt) {
+                showFollowUpQuestion(content, event.medicine, event.followUp, zone);
+            }
+        }
+        for (FollowUpSchedule.Dose dose : pending) {
+            Medicine medicine = Medicine.find(list, dose.medicineId);
+            if (medicine != null) showFollowUpQuestion(content, medicine, dose, zone);
+        }
+        showNext(content, list, pending, date, now, zone);
         ui.gap(content, ui.button("Add Medicine", "primary", () -> edit(null, null)), 12);
         if (!AlarmScheduler.allowed(this) || !AlarmNotifications.allowed(this)) permissionCard(content);
 
@@ -181,7 +208,65 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void showNext(LinearLayout content, List<Medicine> medicines, LocalDate today) {
+    private void showFollowUpQuestion(LinearLayout content, Medicine medicine,
+                                      FollowUpSchedule.Dose dose, ZoneId zone) {
+        LinearLayout card = ui.glass();
+        ui.hero(card);
+        card.addView(ui.heading("Kya aapne " + medicine.name + " le li?", 20));
+        String followTime = AlarmNotifications.time(this, Instant.ofEpochMilli(dose.dueAt).atZone(zone).toLocalTime());
+        String mainTime = AlarmNotifications.time(this, Instant.ofEpochMilli(dose.mainAt).atZone(zone).toLocalTime());
+        String detail = dose.status == FollowUpSchedule.Status.SENT ? "Follow-up ringing"
+                : dose.status == FollowUpSchedule.Status.NOT_TAKEN ? "Follow-up kept for " + followTime
+                : "Follow-up at " + followTime;
+        ui.gap(card, ui.copy(detail, 15, ui.muted, false), 3);
+        if (medicine.times.size() > 1) {
+            ui.gap(card, ui.copy("From the " + mainTime + " reminder", 14, ui.muted, false), 1);
+        }
+        LinearLayout actions = ui.row();
+        android.widget.Button yes = ui.button("Yes", "primary", () -> answerFollowUp(medicine, dose, true));
+        yes.setContentDescription("Yes, I took " + medicine.name + " for " + mainTime);
+        ui.weight(actions, yes, 0);
+        if (dose.status != FollowUpSchedule.Status.SENT) {
+            android.widget.Button no = ui.button("No", dose.status == FollowUpSchedule.Status.NOT_TAKEN
+                    ? "selected" : "secondary", () -> answerFollowUp(medicine, dose, false));
+            no.setContentDescription("No, keep the follow-up for " + medicine.name + " at " + mainTime);
+            ui.weight(actions, no, 8);
+        }
+        ui.gap(card, actions, 9);
+        ui.gap(content, card, 9);
+    }
+
+    private void answerFollowUp(Medicine medicine, FollowUpSchedule.Dose dose, boolean taken) {
+        FollowUpSchedule.Dose answered = store.answer(dose.key, taken, System.currentTimeMillis());
+        if (answered == null) {
+            message("Couldn’t update this follow-up.");
+        } else if (taken) {
+            RingingService.stopAlarm(answered.key);
+            RingingService.stopAlarm(answered.alarmKey());
+            AlarmNotifications.remove(this, answered.alarmKey());
+            AlarmScheduler.refresh(this, false);
+            takenName = medicine.name;
+            takenUntil = SystemClock.uptimeMillis() + 12_000;
+        }
+        showTab(0, false, false);
+    }
+
+    private void showRingingFollowUp(LinearLayout content, AlarmEvent event) {
+        LinearLayout card = ui.glass();
+        ui.hero(card);
+        card.addView(ui.heading("Follow-up alarm", 20));
+        ui.gap(card, ui.copy(event.medicine.name, 18, ui.text, true), 3);
+        ui.gap(card, ui.copy(AlarmNotifications.time(this, event.time), 32, ui.text, true), 2);
+        ui.gap(card, ui.copy(event.medicine.followUp.soundLabel, 15, ui.muted, false), 2);
+        ui.gap(card, ui.button("Stop sound", "primary", () -> {
+            RingingService.stopAlarm(event.key);
+            showTab(0, false, true);
+        }), 8);
+        ui.gap(content, card, 9);
+    }
+
+    private void showNext(LinearLayout content, List<Medicine> medicines, List<FollowUpSchedule.Dose> pending,
+                          LocalDate today, Instant now, ZoneId zone) {
         LinearLayout card = ui.glass();
         ui.hero(card);
         LinearLayout heading = ui.row();
@@ -195,20 +280,27 @@ public final class MainActivity extends Activity {
         heading.addView(indicator, dotLayout);
         heading.addView(ui.copy("Next Reminder", 16, ui.accent, true));
         card.addView(heading);
-        ZoneId zone = ZoneId.systemDefault();
-        Instant now = Instant.now();
-        Instant next = ReminderSchedule.next(medicines, now, zone);
+        Instant next = FollowUpSchedule.next(medicines, pending, now, zone);
         if (next == null) {
             ui.gap(card, ui.copy("No upcoming reminders", 22, ui.text, true), 4);
         } else {
             List<ReminderSchedule.Occurrence> due = ReminderSchedule.atInstant(medicines, next, zone);
-            ReminderSchedule.Occurrence first = due.get(0);
-            String day = first.date.equals(today) ? "Today"
-                    : first.date.equals(today.plusDays(1)) ? "Tomorrow" : date(first.date);
-            ui.gap(card, ui.copy(AlarmNotifications.time(this, first.time), 37, ui.text, true), 2);
+            java.time.ZonedDateTime local = next.atZone(zone);
+            LocalDate nextDate = due.isEmpty() ? local.toLocalDate() : due.get(0).date;
+            java.time.LocalTime nextTime = due.isEmpty() ? local.toLocalTime() : due.get(0).time;
+            String day = nextDate.equals(today) ? "Today"
+                    : nextDate.equals(today.plusDays(1)) ? "Tomorrow" : date(nextDate);
+            ui.gap(card, ui.copy(AlarmNotifications.time(this, nextTime), 37, ui.text, true), 2);
             card.addView(ui.copy(day, 15, ui.muted, false));
             ui.gap(card, ui.copy(ReminderCountdown.label(now, next), 15, ui.accent, true), 3);
             for (ReminderSchedule.Occurrence reminder : due) addMedicineDetails(card, reminder.medicine);
+            for (FollowUpSchedule.Dose dose : pending) {
+                if (dose.dueAt != next.toEpochMilli()) continue;
+                Medicine medicine = Medicine.find(medicines, dose.medicineId);
+                if (medicine != null) {
+                    ui.gap(card, ui.copy(medicine.name + " follow-up", 18, ui.text, true), 2);
+                }
+            }
         }
         ui.gap(content, card, 12);
     }
@@ -288,6 +380,7 @@ public final class MainActivity extends Activity {
             }
             updateAlarms(medicine.id);
             AlarmAudio.removeFile(this, medicine.sound);
+            if (medicine.followUp != null) AlarmAudio.removeFile(this, medicine.followUp.sound);
             sheet.close();
             showTab(1, false, true);
         }), 10);

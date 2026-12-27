@@ -21,11 +21,13 @@ import java.util.concurrent.Executors;
 public final class RingingService extends Service {
     static final String STOP = "stop";
     static final String KEY = "key";
+    static final String EVENTS = "events";
     private static final long SOUND_TURN_MS = 9_000;
     private static final long AUTO_STOP_MS = 120_000;
     private static RingingService active;
+    private static int ringingRevision;
 
-    private final Map<String, ReminderSchedule.Occurrence> ringing = new LinkedHashMap<>();
+    private final Map<String, AlarmEvent> ringing = new LinkedHashMap<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService audioWorker = Executors.newSingleThreadExecutor();
     private final Runnable rotateSound = this::playNext;
@@ -38,15 +40,37 @@ public final class RingingService extends Service {
         return active != null && !active.ringing.isEmpty();
     }
 
+    static int alarmCount() {
+        return active == null ? 0 : active.ringing.size();
+    }
+
     static void silence() {
         if (active != null) active.stopAll(false);
+    }
+
+    static int revision() {
+        return ringingRevision;
+    }
+
+    static List<AlarmEvent> followUpAlarms() {
+        List<AlarmEvent> alarms = new ArrayList<>();
+        if (active != null) {
+            for (AlarmEvent alarm : active.ringing.values()) {
+                if (alarm.followUp != null) alarms.add(alarm);
+            }
+        }
+        return alarms;
+    }
+
+    static void stopAlarm(String key) {
+        if (active != null && active.ringing.containsKey(key)) active.remove(key);
     }
 
     static void invalidate(String medicineId) {
         if (active == null) return;
         RingingService service = active;
-        for (ReminderSchedule.Occurrence reminder : new ArrayList<>(service.ringing.values())) {
-            if (reminder.medicine.id.equals(medicineId)) service.remove(reminder.key());
+        for (AlarmEvent reminder : new ArrayList<>(service.ringing.values())) {
+            if (reminder.medicine.id.equals(medicineId)) service.remove(reminder.key);
         }
     }
 
@@ -65,26 +89,52 @@ public final class RingingService extends Service {
         }
 
         long slot = intent == null ? 0 : intent.getLongExtra(AlarmScheduler.SLOT, 0);
-        List<ReminderSchedule.Occurrence> due = ReminderSchedule.atInstant(new MedicineStore(this).all(),
-                Instant.ofEpochMilli(slot), ZoneId.systemDefault());
+        List<String> keys = intent == null ? null : intent.getStringArrayListExtra(EVENTS);
+        MedicineStore store = new MedicineStore(this);
+        List<Medicine> medicines = store.all();
+        ZoneId zone = ZoneId.systemDefault();
+        List<FollowUpSchedule.Dose> followUps = store.followUps();
+        List<AlarmEvent> due = AlarmEvent.events(medicines, ReminderSchedule.atInstant(medicines,
+                Instant.ofEpochMilli(slot), zone), followUps, zone);
+        due.removeIf(event -> keys == null || !keys.contains(event.key));
+        for (FollowUpSchedule.Dose dose : followUps) {
+            if (dose.status == FollowUpSchedule.Status.TAKEN) due.removeIf(event -> event.key.equals(dose.key));
+        }
         if (slot <= 0 || due.isEmpty() || !AlarmNotifications.allowed(this)) {
-            if (ringing.isEmpty()) stopSelf();
+            if (ringing.isEmpty()) {
+                if (slot > 0) {
+                    // A dose may be confirmed between the broadcast and this service start.
+                    startForeground(AlarmNotifications.FOREGROUND_ID, AlarmNotifications.ending(this));
+                    stopForeground(STOP_FOREGROUND_REMOVE);
+                }
+                stopSelf();
+            }
             return START_NOT_STICKY;
         }
-        for (ReminderSchedule.Occurrence reminder : due) ringing.put(reminder.key(), reminder);
+        String followUpFirst = null;
+        for (AlarmEvent reminder : due) {
+            if (reminder.followUp != null && reminder.followUp.dueAt > reminder.followUp.mainAt) {
+                String primaryKey = reminder.followUp.key;
+                if (ringing.remove(primaryKey) != null) AlarmNotifications.remove(this, primaryKey);
+                if (followUpFirst == null) followUpFirst = reminder.key;
+            }
+            ringing.put(reminder.key, reminder);
+        }
         active = this;
+        ringingRevision++;
         updateForeground();
         AlarmNotifications.deliver(this, due, true);
         handler.removeCallbacks(timeout);
         handler.postDelayed(timeout, AUTO_STOP_MS);
-        if (playingKey == null) playNext();
-        else if (ringing.size() > 1) scheduleRotation();
+        if (followUpFirst != null) play(followUpFirst);
+        else if (playingKey == null) playNext();
+        scheduleRotation();
         return START_NOT_STICKY;
     }
 
     private void remove(String key) {
         AlarmNotifications.remove(this, key);
-        ringing.remove(key);
+        if (ringing.remove(key) != null) ringingRevision++;
         if (ringing.isEmpty()) {
             stopAll(false);
             return;
@@ -101,13 +151,15 @@ public final class RingingService extends Service {
         List<String> keys = new ArrayList<>(ringing.keySet());
         if (keys.isEmpty()) return;
         int nextIndex = (keys.indexOf(playingKey) + 1) % keys.size();
-        String nextKey = keys.get(nextIndex);
-        if (!nextKey.equals(playingKey) || player == null) {
-            releasePlayer();
-            playingKey = nextKey;
-            load(ringing.get(nextKey).medicine.sound, ++playbackGeneration);
-        }
+        play(keys.get(nextIndex));
         scheduleRotation();
+    }
+
+    private void play(String key) {
+        if (key.equals(playingKey) && player != null) return;
+        releasePlayer();
+        playingKey = key;
+        load(ringing.get(key).sound(), ++playbackGeneration);
     }
 
     private void scheduleRotation() {
@@ -152,7 +204,7 @@ public final class RingingService extends Service {
     }
 
     private void stopAll(boolean retainNotifications) {
-        List<ReminderSchedule.Occurrence> previous = new ArrayList<>(ringing.values());
+        List<AlarmEvent> previous = new ArrayList<>(ringing.values());
         clearPlayback();
         if (retainNotifications) AlarmNotifications.deliver(this, previous, false);
         stopForeground(STOP_FOREGROUND_REMOVE);
@@ -166,7 +218,10 @@ public final class RingingService extends Service {
         releasePlayer();
         playingKey = null;
         for (String key : ringing.keySet()) AlarmNotifications.remove(this, key);
-        ringing.clear();
+        if (!ringing.isEmpty()) {
+            ringing.clear();
+            ringingRevision++;
+        }
         if (active == this) active = null;
     }
 

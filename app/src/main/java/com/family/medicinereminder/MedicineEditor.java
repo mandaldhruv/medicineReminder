@@ -15,6 +15,7 @@ import android.text.TextWatcher;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.Switch;
 import android.widget.TextView;
 
 import java.io.IOException;
@@ -37,7 +38,10 @@ import java.util.function.Consumer;
 final class MedicineEditor {
     private static final int PICK_SOUND = 20;
     private static final int PICK_FILE = 21;
+    private static final int PICK_FOLLOW_UP_SOUND = 22;
+    private static final int PICK_FOLLOW_UP_FILE = 23;
     private static final int NUMBER = InputType.TYPE_CLASS_NUMBER;
+    private static final int DEFAULT_FOLLOW_UP_MINUTES = 20;
     private final MainActivity activity;
     private final GlassUi ui;
     private final Medicine original;
@@ -50,13 +54,14 @@ final class MedicineEditor {
     private Medicine.Repeat repeat;
     private int weekdays;
     private String intervalText;
-    private String sound;
-    private String soundLabel;
+    private final SoundSelection mainSound;
+    private final SoundSelection followUpSound;
+    private boolean followUpEnabled;
+    private int followUpMinutes;
     private final String initialName;
     private final String initialInstructions;
     private EditText name;
     private EditText instructions;
-    private TextView soundStatus;
     private TextView previewDates;
     private TextView error;
     private Button startButton;
@@ -69,6 +74,19 @@ final class MedicineEditor {
     private Button previewControl;
     private int previewGeneration;
 
+    private static final class SoundSelection {
+        final String savedSound;
+        String value;
+        String label;
+        TextView status;
+
+        SoundSelection(String value, String label, Bundle draft, String key) {
+            savedSound = value;
+            this.value = draft == null ? value : draft.getString(key, value);
+            this.label = draft == null ? label : draft.getString(key + "Label", label);
+        }
+    }
+
     MedicineEditor(MainActivity activity, Medicine original, Bundle draft) {
         this.activity = activity;
         this.ui = activity.ui;
@@ -79,8 +97,14 @@ final class MedicineEditor {
         repeat = original == null ? Medicine.Repeat.DAILY : original.repeat;
         weekdays = original == null ? 31 : original.weekdays;
         intervalText = original == null ? "2" : String.valueOf(original.interval);
-        sound = original == null ? AlarmAudio.DEFAULT : original.sound;
-        soundLabel = original == null ? AlarmAudio.DEFAULT_LABEL : original.soundLabel;
+        mainSound = new SoundSelection(original == null ? AlarmAudio.DEFAULT : original.sound,
+                original == null ? AlarmAudio.DEFAULT_LABEL : original.soundLabel, draft, "sound");
+        Medicine.FollowUpSettings savedFollowUp = original == null ? null : original.followUp;
+        followUpSound = new SoundSelection(savedFollowUp == null ? AlarmAudio.BUILT_IN : savedFollowUp.sound,
+                savedFollowUp == null ? AlarmAudio.BUILT_IN_LABEL : savedFollowUp.soundLabel,
+                draft, "followUpSound");
+        followUpEnabled = savedFollowUp != null;
+        followUpMinutes = savedFollowUp == null ? DEFAULT_FOLLOW_UP_MINUTES : savedFollowUp.minutes;
         times.addAll(original == null ? Collections.singletonList(LocalTime.of(8, 0)) : original.times);
         if (draft != null) {
             start = LocalDate.parse(draft.getString("start"));
@@ -89,8 +113,8 @@ final class MedicineEditor {
             repeat = Medicine.Repeat.valueOf(draft.getString("repeat"));
             weekdays = draft.getInt("weekdays");
             intervalText = draft.getString("interval", "2");
-            sound = draft.getString("sound", AlarmAudio.DEFAULT);
-            soundLabel = draft.getString("soundLabel", AlarmAudio.DEFAULT_LABEL);
+            followUpEnabled = draft.getBoolean("followUpEnabled", followUpEnabled);
+            followUpMinutes = draft.getInt("followUpMinutes", followUpMinutes);
             times.clear();
             for (String value : draft.getStringArrayList("times")) times.add(LocalTime.parse(value));
         }
@@ -155,15 +179,10 @@ final class MedicineEditor {
         ui.gap(content, reminders, 9);
 
         LinearLayout sounds = ui.glass();
-        sounds.addView(ui.heading("Alarm sound", 19));
-        soundStatus = ui.copy(soundLabel, 15, ui.muted, false);
-        ui.gap(sounds, soundStatus, 2);
-        ui.gap(sounds, ui.button("Choose sound", "secondary", this::chooseSound), 8);
-        Button previewButton = ui.button("Preview sound", "flat", () -> {
-        });
-        previewButton.setOnClickListener(view -> togglePreview(previewButton));
-        ui.gap(sounds, previewButton, 3);
+        sounds.addView(ui.heading("Main alarm sound", 19));
+        addSoundControls(sounds, mainSound, "Choose sound");
         ui.gap(content, sounds, 9);
+        ui.gap(content, followUpPanel(), 9);
 
         layout.addView(ui.scroll(content), new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout footer = ui.column();
@@ -180,6 +199,83 @@ final class MedicineEditor {
         layout.addView(footer);
         activity.setContentView(ui.screen(layout));
         ui.animate(content);
+    }
+
+    private LinearLayout followUpPanel() {
+        LinearLayout panel = ui.glass();
+        LinearLayout header = ui.row();
+        ui.weight(header, ui.heading("Follow-up alarm", 19), 0);
+        Switch enable = new Switch(activity);
+        enable.setContentDescription("Follow-up alarm");
+        enable.setMinHeight(ui.dp(48));
+        enable.setMinWidth(ui.dp(52));
+        enable.setChecked(followUpEnabled);
+        header.addView(enable);
+        panel.addView(header);
+
+        LinearLayout options = ui.column();
+        Button delay = ui.button(delayLabel(), "secondary", () -> { });
+        delay.setOnClickListener(view -> chooseFollowUpDelay(delay));
+        ui.label(options, "Follow up after", delay);
+        ui.gap(options, ui.heading("Follow-up sound", 16), 12);
+        addSoundControls(options, followUpSound, "Choose follow-up sound");
+        options.setVisibility(followUpEnabled ? LinearLayout.VISIBLE : LinearLayout.GONE);
+        panel.addView(options);
+        enable.setOnCheckedChangeListener((button, enabled) -> {
+            followUpEnabled = enabled;
+            if (!enabled) stopPreview();
+            options.setVisibility(enabled ? LinearLayout.VISIBLE : LinearLayout.GONE);
+        });
+        return panel;
+    }
+
+    private String delayLabel() {
+        return followUpMinutes + (followUpMinutes == 1 ? " minute" : " minutes");
+    }
+
+    private void chooseFollowUpDelay(Button delay) {
+        GlassUi.Sheet sheet = ui.sheet("Follow up after");
+        ui.gap(sheet.content, ui.copy("0–59 minutes after the main alarm. Choose 0 for the same time.",
+                15, ui.muted, false), 2);
+        EditText minutes = numberField(followUpMinutes);
+        minutes.setContentDescription("Follow-up delay in minutes");
+        minutes.setGravity(android.view.Gravity.CENTER);
+        LinearLayout stepper = ui.row();
+        Button less = ui.button("−", "secondary", () -> stepDelay(minutes, -1));
+        less.setContentDescription("Decrease follow-up delay");
+        stepper.addView(less, new LinearLayout.LayoutParams(ui.dp(56), -2));
+        ui.weight(stepper, minutes, 8);
+        Button more = ui.button("+", "secondary", () -> stepDelay(minutes, 1));
+        more.setContentDescription("Increase follow-up delay");
+        LinearLayout.LayoutParams moreLayout = new LinearLayout.LayoutParams(ui.dp(56), -2);
+        moreLayout.leftMargin = ui.dp(8);
+        stepper.addView(more, moreLayout);
+        ui.gap(sheet.content, stepper, 12);
+        TextView feedback = ui.copy("", 14, ui.danger, true);
+        ui.gap(sheet.content, feedback, 2);
+        ui.gap(sheet.content, ui.button("Done", "primary", () -> {
+            int value = integer(minutes.getText().toString());
+            if (value < 0 || value > 59) {
+                feedback.setText("Enter a number from 0 to 59.");
+                return;
+            }
+            followUpMinutes = value;
+            delay.setText(delayLabel());
+            sheet.close();
+        }), 6);
+        sheet.show();
+    }
+
+    private void stepDelay(EditText field, int step) {
+        int value = integer(field.getText().toString());
+        field.setText(String.valueOf(Math.max(0, Math.min(59, value + step))));
+    }
+
+    private void addSoundControls(LinearLayout panel, SoundSelection sound, String chooser) {
+        sound.status = ui.copy(sound.label, 15, ui.muted, false);
+        ui.gap(panel, sound.status, 2);
+        ui.gap(panel, ui.button(chooser, "secondary", () -> chooseSound(sound)), 8);
+        ui.gap(panel, previewButton(sound), 3);
     }
 
     private void updateDates() {
@@ -256,7 +352,7 @@ final class MedicineEditor {
             return;
         }
         Medicine example = new Medicine(id, "", "", start, end, repeat, weekdays, interval,
-                times, false, sound, soundLabel);
+                times, false, mainSound.value, mainSound.label);
         ZoneId zone = ZoneId.systemDefault();
         LocalDate earliest = LocalDate.now();
         Instant now = Instant.now();
@@ -411,43 +507,48 @@ final class MedicineEditor {
         }), 7);
     }
 
-    private void chooseSound() {
+    private Button previewButton(SoundSelection sound) {
+        Button button = ui.button("Preview sound", "flat", () -> { });
+        button.setOnClickListener(view -> togglePreview(button, sound.value));
+        return button;
+    }
+
+    private void chooseSound(SoundSelection sound) {
         if (importing) return;
         stopPreview();
-        GlassUi.Sheet sheet = ui.sheet("Alarm sound");
+        boolean followUp = sound == followUpSound;
+        GlassUi.Sheet sheet = ui.sheet(followUp ? "Follow-up sound" : "Alarm sound");
         ui.gap(sheet.content, ui.copy("Selected sound", 14, ui.accent, true), 4);
-        ui.gap(sheet.content, ui.copy(soundLabel, 16, ui.text, false), 0);
-        Button previewButton = ui.button("Preview sound", "flat", () -> {
-        });
-        previewButton.setOnClickListener(view -> togglePreview(previewButton));
-        ui.gap(sheet.content, previewButton, 4);
-        soundOption(sheet, AlarmAudio.DEFAULT, AlarmAudio.DEFAULT_LABEL);
-        soundOption(sheet, AlarmAudio.BUILT_IN, AlarmAudio.BUILT_IN_LABEL);
+        ui.gap(sheet.content, ui.copy(sound.label, 16, ui.text, false), 0);
+        ui.gap(sheet.content, previewButton(sound), 4);
+        soundOption(sheet, sound, AlarmAudio.DEFAULT, AlarmAudio.DEFAULT_LABEL);
+        soundOption(sheet, sound, AlarmAudio.BUILT_IN, AlarmAudio.BUILT_IN_LABEL);
         ui.gap(sheet.content, ui.button("Browse phone alarm sounds", "secondary", () -> {
             sheet.close();
             Intent intent = new Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
                     .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
                     .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
                     .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, false);
-            if (sound.startsWith("content:")) {
-                intent.putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(sound));
+            if (sound.value.startsWith("content:")) {
+                intent.putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(sound.value));
             }
-            launchPicker(intent, PICK_SOUND);
+            launchPicker(intent, followUp ? PICK_FOLLOW_UP_SOUND : PICK_SOUND);
         }), 6);
         ui.gap(sheet.content, ui.button("Choose audio file", "secondary", () -> {
             sheet.close();
             launchPicker(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*")
-                    .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_LOCAL_ONLY, true), PICK_FILE);
+                    .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_LOCAL_ONLY, true),
+                    followUp ? PICK_FOLLOW_UP_FILE : PICK_FILE);
         }), 6);
         ui.gap(sheet.content, ui.button("Done", "flat", sheet::close), 5);
         sheet.dialog.setOnDismissListener(dialog -> stopPreview());
         sheet.show();
     }
 
-    private void soundOption(GlassUi.Sheet sheet, String value, String label) {
-        ui.gap(sheet.content, ui.button(label, sound.equals(value) ? "selected" : "secondary", () -> {
+    private void soundOption(GlassUi.Sheet sheet, SoundSelection sound, String value, String label) {
+        ui.gap(sheet.content, ui.button(label, sound.value.equals(value) ? "selected" : "secondary", () -> {
             sheet.close();
-            setSound(value, label);
+            setSound(sound, value, label);
         }), 6);
     }
 
@@ -460,33 +561,35 @@ final class MedicineEditor {
     }
 
     void handlePicker(int request, Intent data) {
-        if (request == PICK_SOUND) {
+        SoundSelection sound = request == PICK_FOLLOW_UP_SOUND || request == PICK_FOLLOW_UP_FILE
+                ? followUpSound : mainSound;
+        if (request == PICK_SOUND || request == PICK_FOLLOW_UP_SOUND) {
             Uri uri = data.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI);
             if (uri != null) {
                 Ringtone ringtone = RingtoneManager.getRingtone(activity, uri);
                 String label = ringtone == null ? "Phone alarm sound" : ringtone.getTitle(activity);
-                setSound(uri.toString(), label);
+                setSound(sound, uri.toString(), label);
             }
-        } else if (request == PICK_FILE && data.getData() != null) {
-            importSound(data.getData());
+        } else if ((request == PICK_FILE || request == PICK_FOLLOW_UP_FILE) && data.getData() != null) {
+            importSound(sound, data.getData());
         }
     }
 
-    private void importSound(Uri uri) {
+    private void importSound(SoundSelection sound, Uri uri) {
         importing = true;
         saveButton.setEnabled(false);
-        soundStatus.setText("Checking audio file…");
+        sound.status.setText("Checking audio file…");
         new Thread(() -> {
             try {
                 AlarmAudio.Choice choice = AlarmAudio.importFile(activity, uri);
                 activity.runOnUiThread(() -> {
-                    if (activity.editorActive(this)) setSound(choice.value, choice.label);
+                    if (activity.editorActive(this)) setSound(sound, choice.value, choice.label);
                     else AlarmAudio.removeFile(activity, choice.value);
                     finishImport();
                 });
             } catch (IOException | RuntimeException failure) {
                 activity.runOnUiThread(() -> {
-                    soundStatus.setText(soundLabel);
+                    sound.status.setText(sound.label);
                     if (activity.editorActive(this)) activity.message("Choose a playable audio file under 50 MB.");
                     finishImport();
                 });
@@ -499,15 +602,15 @@ final class MedicineEditor {
         saveButton.setEnabled(true);
     }
 
-    private void setSound(String value, String label) {
+    private void setSound(SoundSelection sound, String value, String label) {
         stopPreview();
-        if (!sound.equals(value)) removeDraftSound();
-        sound = value;
-        soundLabel = label;
-        soundStatus.setText(label);
+        if (!sound.value.equals(value)) removeDraftSound(sound);
+        sound.value = value;
+        sound.label = label;
+        sound.status.setText(label);
     }
 
-    private void togglePreview(Button control) {
+    private void togglePreview(Button control, String selection) {
         if (previewControl != null) {
             stopPreview();
             return;
@@ -516,7 +619,6 @@ final class MedicineEditor {
         previewControl = control;
         control.setText("Stop preview");
         int generation = ++previewGeneration;
-        String selection = sound;
         new Thread(() -> {
             MediaPlayer loaded;
             try {
@@ -579,14 +681,21 @@ final class MedicineEditor {
             showError("Add at least one reminder time.");
             return;
         }
+        Medicine.FollowUpSettings followUp = followUpEnabled
+                ? new Medicine.FollowUpSettings(followUpMinutes, followUpSound.value, followUpSound.label) : null;
         Medicine medicine = new Medicine(id, value, dose, start, end, repeat, weekdays,
-                Math.max(1, interval()), times, original != null && original.paused, sound, soundLabel);
+                Math.max(1, interval()), times, original != null && original.paused,
+                mainSound.value, mainSound.label, followUp);
         if (!activity.store.save(medicine)) {
             showError("Couldn’t save this medicine. Try again.");
             return;
         }
         activity.updateAlarms(medicine.id);
-        if (original != null && !original.sound.equals(sound)) AlarmAudio.removeFile(activity, original.sound);
+        if (!mainSound.savedSound.equals(mainSound.value)) AlarmAudio.removeFile(activity, mainSound.savedSound);
+        if (!followUpEnabled || !followUpSound.savedSound.equals(followUpSound.value)) {
+            AlarmAudio.removeFile(activity, followUpSound.savedSound);
+        }
+        if (!followUpEnabled) removeDraftSound(followUpSound);
         activity.closeEditor(true);
     }
 
@@ -598,6 +707,7 @@ final class MedicineEditor {
     void cancel() {
         stopPreview();
         if (!hasChanges()) {
+            removeDraftSounds();
             activity.closeEditor(false);
             return;
         }
@@ -606,7 +716,7 @@ final class MedicineEditor {
                 15, ui.muted, false), 4);
         ui.gap(sheet.content, ui.button("Keep editing", "primary", sheet::close), 7);
         ui.gap(sheet.content, ui.button("Discard changes", "danger", () -> {
-            removeDraftSound();
+            removeDraftSounds();
             sheet.close();
             activity.closeEditor(false);
         }), 5);
@@ -619,17 +729,26 @@ final class MedicineEditor {
             return name.length() > 0 || instructions.length() > 0 || !start.equals(LocalDate.now())
                     || end != null || repeat != Medicine.Repeat.DAILY
                     || !times.equals(Collections.singletonList(LocalTime.of(8, 0)))
-                    || !sound.equals(AlarmAudio.DEFAULT);
+                    || !mainSound.value.equals(AlarmAudio.DEFAULT) || followUpEnabled;
         }
+        Medicine.FollowUpSettings savedFollowUp = original.followUp;
         return !name.getText().toString().equals(original.name)
                 || !instructions.getText().toString().equals(original.instructions)
                 || !start.equals(original.start) || !java.util.Objects.equals(end, original.end)
                 || repeat != original.repeat || weekdays != original.weekdays
-                || interval() != original.interval || !times.equals(original.times) || !sound.equals(original.sound);
+                || interval() != original.interval || !times.equals(original.times)
+                || !mainSound.value.equals(original.sound) || followUpEnabled != (savedFollowUp != null)
+                || (followUpEnabled && savedFollowUp != null
+                    && (followUpMinutes != savedFollowUp.minutes || !followUpSound.value.equals(savedFollowUp.sound)));
     }
 
-    private void removeDraftSound() {
-        if (original == null || !sound.equals(original.sound)) AlarmAudio.removeFile(activity, sound);
+    private void removeDraftSounds() {
+        removeDraftSound(mainSound);
+        removeDraftSound(followUpSound);
+    }
+
+    private void removeDraftSound(SoundSelection sound) {
+        if (!sound.value.equals(sound.savedSound)) AlarmAudio.removeFile(activity, sound.value);
     }
 
     Bundle draft() {
@@ -642,8 +761,12 @@ final class MedicineEditor {
         result.putString("repeat", repeat.name());
         result.putInt("weekdays", weekdays);
         result.putString("interval", intervalText);
-        result.putString("sound", sound);
-        result.putString("soundLabel", soundLabel);
+        result.putString("sound", mainSound.value);
+        result.putString("soundLabel", mainSound.label);
+        result.putBoolean("followUpEnabled", followUpEnabled);
+        result.putInt("followUpMinutes", followUpMinutes);
+        result.putString("followUpSound", followUpSound.value);
+        result.putString("followUpSoundLabel", followUpSound.label);
         ArrayList<String> values = new ArrayList<>();
         for (LocalTime time : times) values.add(time.toString());
         result.putStringArrayList("times", values);

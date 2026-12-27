@@ -14,6 +14,8 @@ The APK is debug-signed for direct installation. To build an update that preserv
 
 - The Today screen shows the next scheduled time and a countdown in days, hours, and minutes. It lists today’s reminders in time order.
 - Use Medicines to edit, pause, resume, or delete any medicine. Each medicine can have multiple times, a start date, an optional inclusive end date, optional dose or instructions, and its own alarm sound.
+- In the medicine editor, turn on **Follow-up alarm**, choose a delay from 0–59 minutes, and pick its own sound. Each main alarm starts a separate follow-up for that dose. Tap **Yes** in Today to mark the dose as taken and cancel its follow-up. **No** or no answer keeps the follow-up scheduled. A delay of **0 minutes** makes both alarms due together.
+- A pending follow-up appears in **Next Reminder** when it comes first. It survives closing the app and a restart. Editing, pausing, or deleting a medicine clears its pending follow-ups.
 - Choose daily, selected weekdays, or every N days. Interval schedules count local calendar days from the start date. The editor previews upcoming interval dates. A missed or dismissed alarm leaves the schedule anchored to the start date.
 - Preview a phone alarm, the included tone, or an audio file. The app copies imported sounds into its private storage so they remain available after restarting the phone. The audio file picker accepts playable files up to 50 MB.
 - When more than one medicine is due, the app posts a notification for each and cycles through their sounds. Sound stops automatically after two minutes if left ringing.

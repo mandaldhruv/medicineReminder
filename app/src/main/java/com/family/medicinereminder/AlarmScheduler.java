@@ -13,6 +13,7 @@ import java.util.List;
 
 final class AlarmScheduler {
     static final String SLOT = "slot";
+    static final String PRIMARY = "primary";
 
     static boolean allowed(Context context) {
         return Build.VERSION.SDK_INT < 31
@@ -35,11 +36,13 @@ final class AlarmScheduler {
         ZoneId zone = ZoneId.systemDefault();
         Instant now = Instant.now();
         List<Medicine> medicines = store.all();
-        Instant next = ReminderSchedule.next(medicines, now, zone);
+        List<FollowUpSchedule.Dose> followUps = store.followUps();
+        Instant next = FollowUpSchedule.next(medicines, followUps, now, zone);
         // Keep a just-due alarm that Android may already be delivering, if its slot still exists.
         if (!reset && existing != null && previous > 0 && previous >= now.toEpochMilli() - 60_000
                 && (next == null || previous <= next.toEpochMilli())
-                && !ReminderSchedule.atInstant(medicines, Instant.ofEpochMilli(previous), zone).isEmpty()) {
+                && ((next != null && previous == next.toEpochMilli())
+                    || !ReminderSchedule.atInstant(medicines, Instant.ofEpochMilli(previous), zone).isEmpty())) {
             return;
         }
         if (next == null) {
@@ -48,7 +51,7 @@ final class AlarmScheduler {
         }
 
         long slot = next.toEpochMilli();
-        intent.putExtra(SLOT, slot);
+        intent.putExtra(SLOT, slot).putExtra(PRIMARY, !next.isBefore(now));
         PendingIntent delivery = PendingIntent.getBroadcast(context, 0, intent,
                 immutable | PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent open = PendingIntent.getActivity(context, 0, new Intent(context, MainActivity.class),

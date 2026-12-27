@@ -22,7 +22,113 @@ public final class ReminderScheduleTest {
         replacingPausingAndDeleting();
         localCalendarAcrossDaylightSaving();
         countdownLabels();
-        System.out.println("Passed " + checks + " schedule and countdown checks.");
+        followUpResponses();
+        simultaneousFollowUps();
+        followUpBoundaries();
+        System.out.println("Passed " + checks + " schedule, countdown, and follow-up checks.");
+    }
+
+    private static void followUpResponses() {
+        Medicine vitamin = followUpMedicine("Vitamin D", 20, LocalTime.of(10, 0));
+        List<Medicine> medicines = Collections.singletonList(vitamin);
+        Instant ten = Instant.parse("2026-12-27T10:00:00Z");
+        Instant followTime = Instant.parse("2026-12-27T10:20:00Z");
+        List<ReminderSchedule.Occurrence> main = ReminderSchedule.atInstant(medicines, ten, UTC);
+        equal(ten, FollowUpSchedule.next(medicines, Collections.emptyList(), ten.minusSeconds(1), UTC),
+                "next reminder is the primary before it rings");
+        FollowUpSchedule.Delivery started = FollowUpSchedule.deliver(Collections.emptyList(),
+                main, ten.toEpochMilli());
+        equal(0, started.due.size(), "positive follow-up waits for selected time");
+        equal(1, started.saved.size(), "main alarm creates one follow-up");
+        FollowUpSchedule.Dose waiting = started.saved.get(0);
+        equal(FollowUpSchedule.Status.WAITING, waiting.status, "main alarm opens confirmation window");
+        equal(followTime.toEpochMilli(), waiting.dueAt, "20-minute delay starts at main alarm time");
+        equal(followTime, FollowUpSchedule.next(medicines, started.saved, ten.plusSeconds(1), UTC),
+                "pending follow-up is the next reminder");
+        FollowUpSchedule.Dose no = waiting.answer(false, ten.plusSeconds(1).toEpochMilli());
+        equal(FollowUpSchedule.Status.NOT_TAKEN, no.status, "No is recorded without canceling the follow-up");
+        equal(followTime, FollowUpSchedule.next(medicines, Collections.singletonList(no), ten, UTC),
+                "No keeps the original due time");
+        for (FollowUpSchedule.Dose unanswered : Arrays.asList(waiting, no)) {
+            FollowUpSchedule.Delivery ringing = FollowUpSchedule.deliver(Collections.singletonList(unanswered),
+                    Collections.emptyList(), followTime.toEpochMilli());
+            equal(1, ringing.due.size(), "follow-up rings for No and no answer");
+            List<AlarmEvent> alarms = AlarmEvent.events(medicines, main, ringing.due, UTC);
+            equal("main-sound", alarms.get(0).sound(), "main alarm uses its own tune");
+            equal("follow-up-sound", alarms.get(1).sound(), "follow-up uses its separate tune");
+            equal("Follow-up: Vitamin D", alarms.get(1).title(), "follow-up notification identifies the dose");
+            equal(LocalTime.of(10, 20), alarms.get(1).time, "follow-up shows its own alarm time");
+            equal(0, FollowUpSchedule.deliver(ringing.saved, Collections.emptyList(),
+                    followTime.toEpochMilli()).due.size(), "received follow-up plays only once");
+        }
+        FollowUpSchedule.Dose yes = no.answer(true, ten.plusSeconds(300).toEpochMilli());
+        equal(FollowUpSchedule.Status.TAKEN, yes.status, "Yes after No takes effect");
+        List<FollowUpSchedule.Dose> confirmed = Collections.singletonList(yes);
+        equal(0, FollowUpSchedule.pending(confirmed, ten.toEpochMilli()).size(), "Yes closes the question");
+        equal(Instant.parse("2026-12-28T10:00:00Z"), FollowUpSchedule.next(medicines, confirmed, ten, UTC),
+                "Yes removes its follow-up and keeps the next daily dose");
+        equal(0, FollowUpSchedule.deliver(confirmed, main, followTime.toEpochMilli()).due.size(),
+                "a repeated primary callback does not undo Yes");
+        Medicine legacy = medicine("Legacy", Medicine.Repeat.DAILY, 0, 1, null, LocalTime.of(10, 0));
+        equal(0, FollowUpSchedule.deliver(Collections.emptyList(), ReminderSchedule.atInstant(
+                Collections.singletonList(legacy), ten, UTC), ten.toEpochMilli()).saved.size(),
+                "older medicine without settings has follow-up off");
+    }
+
+    private static void simultaneousFollowUps() {
+        Medicine first = followUpMedicine("First", 20, LocalTime.of(10, 0), LocalTime.of(10, 5));
+        Medicine other = followUpMedicine("Other", 20, LocalTime.of(10, 0));
+        List<Medicine> medicines = Arrays.asList(first, other);
+        Instant ten = Instant.parse("2026-12-27T10:00:00Z");
+        FollowUpSchedule.Delivery started = FollowUpSchedule.deliver(Collections.emptyList(),
+                ReminderSchedule.atInstant(medicines, ten, UTC), ten.toEpochMilli());
+        equal(2, started.saved.size(), "simultaneous main alarms create separate questions");
+        Instant fiveAfter = ten.plusSeconds(300);
+        List<FollowUpSchedule.Dose> overlapping = FollowUpSchedule.deliver(started.saved,
+                ReminderSchedule.atInstant(medicines, fiveAfter, UTC), fiveAfter.toEpochMilli()).saved;
+        equal(3, overlapping.size(), "same medicine can have overlapping dose windows");
+        overlapping.set(0, overlapping.get(0).answer(true, fiveAfter.toEpochMilli()));
+        FollowUpSchedule.Delivery due = FollowUpSchedule.deliver(overlapping, Collections.emptyList(),
+                ten.plusSeconds(1200).toEpochMilli());
+        equal(1, due.due.size(), "Yes does not cancel another medicine due at the same minute");
+        equal("Other", due.due.get(0).medicineId, "the other medicine still rings");
+        equal(1, FollowUpSchedule.pending(due.saved, ten.plusSeconds(1200).toEpochMilli()).size(),
+                "Yes does not cancel the second dose of the same medicine");
+    }
+
+    private static void followUpBoundaries() {
+        Medicine zero = followUpMedicine("Zero", 0, LocalTime.of(10, 0));
+        List<Medicine> medicines = Collections.singletonList(zero);
+        Instant ten = Instant.parse("2026-12-27T10:00:00Z");
+        List<ReminderSchedule.Occurrence> primary = ReminderSchedule.atInstant(medicines, ten, UTC);
+        FollowUpSchedule.Delivery started = FollowUpSchedule.deliver(Collections.emptyList(), primary, ten.toEpochMilli());
+        equal(1, started.due.size(), "0 minutes delivers at the main alarm");
+        List<AlarmEvent> alarms = AlarmEvent.events(medicines, primary, started.due, UTC);
+        equal(2, alarms.size(), "0 minutes still includes both alarms");
+        equal(false, alarms.get(0).key.equals(alarms.get(1).key), "0-minute alarms have different identities");
+        FollowUpSchedule.Dose zeroDose = started.due.get(0);
+        equal(FollowUpSchedule.Status.TAKEN, zeroDose.answer(true, ten.toEpochMilli()).status,
+                "Yes can stop a 0-minute follow-up while it rings");
+
+        Medicine late = followUpMedicine("Late", 59, LocalTime.of(23, 45));
+        Instant main = Instant.parse("2026-12-27T23:45:00Z");
+        List<FollowUpSchedule.Dose> pending = FollowUpSchedule.deliver(Collections.emptyList(),
+                ReminderSchedule.atInstant(Collections.singletonList(late), main, UTC),
+                main.toEpochMilli()).saved;
+        Instant nextDay = Instant.parse("2026-12-28T00:44:00Z");
+        equal(nextDay, FollowUpSchedule.next(Collections.emptyList(), pending, main, UTC),
+                "59-minute follow-up crosses local midnight");
+        equal(nextDay, FollowUpSchedule.next(Collections.emptyList(), pending, main.plusSeconds(5), NEW_YORK),
+                "time-zone change keeps the elapsed follow-up delay");
+        equal(0, FollowUpSchedule.deliver(pending, Collections.emptyList(),
+                nextDay.plusSeconds(180).toEpochMilli()).due.size(),
+                "long-expired follow-up is not replayed after a restart");
+    }
+
+    private static Medicine followUpMedicine(String name, int minutes, LocalTime... times) {
+        return new Medicine(name, name, "", SUNDAY, null, Medicine.Repeat.DAILY, 0, 1,
+                Arrays.asList(times), false, "main-sound", "Main sound",
+                new Medicine.FollowUpSettings(minutes, "follow-up-sound", "Follow-up sound"));
     }
 
     private static void countdownLabels() {

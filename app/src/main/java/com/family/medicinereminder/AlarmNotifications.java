@@ -54,14 +54,14 @@ final class AlarmNotifications {
                 DateFormat.is24HourFormat(context) ? "HH:mm" : "h:mm a", Locale.getDefault()));
     }
 
-    static Notification summary(Context context, Collection<ReminderSchedule.Occurrence> reminders) {
+    static Notification summary(Context context, Collection<AlarmEvent> reminders) {
         int count = reminders.size();
-        ReminderSchedule.Occurrence first = reminders.iterator().next();
-        String title = count == 1 ? first.medicine.name : count + " medicine reminders";
+        AlarmEvent first = reminders.iterator().next();
+        String title = count == 1 ? first.title() : count + " medicine reminders";
         String body = count == 1 ? detail(context, first) : "Open to see all medicines due.";
         Notification.InboxStyle lines = new Notification.InboxStyle();
-        for (ReminderSchedule.Occurrence reminder : reminders) {
-            lines.addLine(reminder.medicine.name + "  •  " + detail(context, reminder));
+        for (AlarmEvent reminder : reminders) {
+            lines.addLine(reminder.title() + "  •  " + detail(context, reminder));
         }
         Notification.Builder builder = base(context).setContentTitle(title).setContentText(body)
                 .setStyle(lines).setGroupSummary(true).setOngoing(true)
@@ -72,25 +72,30 @@ final class AlarmNotifications {
         return builder.build();
     }
 
-    static void deliver(Context context, Collection<ReminderSchedule.Occurrence> reminders, boolean ringing) {
-        for (ReminderSchedule.Occurrence reminder : reminders) {
+    static void deliver(Context context, Collection<AlarmEvent> reminders, boolean ringing) {
+        for (AlarmEvent reminder : reminders) {
             String body = detail(context, reminder);
-            Notification.Builder builder = base(context).setContentTitle(reminder.medicine.name)
+            Notification.Builder builder = base(context).setContentTitle(reminder.title())
                     .setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body))
                     .setOngoing(ringing).setAutoCancel(!ringing);
             if (ringing) {
-                PendingIntent stop = stop(context, reminder.key());
+                PendingIntent stop = stop(context, reminder.key);
                 builder.setDeleteIntent(stop)
                         .addAction(new Notification.Action.Builder(null, "Stop sound", stop).build());
             } else {
                 builder.setGroup(null);
             }
-            manager(context).notify(reminder.key(), REMINDER_ID, builder.build());
+            manager(context).notify(reminder.key, REMINDER_ID, builder.build());
         }
     }
 
     static void remove(Context context, String key) {
         manager(context).cancel(key, REMINDER_ID);
+    }
+
+    static Notification ending(Context context) {
+        configure(context);
+        return base(context).setContentTitle("Medicine Reminder").setGroup(null).build();
     }
 
     private static Notification.Builder base(Context context) {
@@ -113,7 +118,7 @@ final class AlarmNotifications {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    private static String detail(Context context, ReminderSchedule.Occurrence reminder) {
+    private static String detail(Context context, AlarmEvent reminder) {
         String time = time(context, reminder.time);
         String instructions = reminder.medicine.instructions;
         return instructions.isEmpty() ? time : time + "  •  " + instructions;
