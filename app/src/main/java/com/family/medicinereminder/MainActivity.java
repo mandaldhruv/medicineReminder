@@ -196,7 +196,8 @@ public final class MainActivity extends Activity {
         heading.addView(ui.copy("Next Reminder", 16, ui.accent, true));
         card.addView(heading);
         ZoneId zone = ZoneId.systemDefault();
-        Instant next = ReminderSchedule.next(medicines, Instant.now(), zone);
+        Instant now = Instant.now();
+        Instant next = ReminderSchedule.next(medicines, now, zone);
         if (next == null) {
             ui.gap(card, ui.copy("No upcoming reminders", 22, ui.text, true), 4);
         } else {
@@ -206,6 +207,7 @@ public final class MainActivity extends Activity {
                     : first.date.equals(today.plusDays(1)) ? "Tomorrow" : date(first.date);
             ui.gap(card, ui.copy(AlarmNotifications.time(this, first.time), 37, ui.text, true), 2);
             card.addView(ui.copy(day, 15, ui.muted, false));
+            ui.gap(card, ui.copy(ReminderCountdown.label(now, next), 15, ui.accent, true), 3);
             for (ReminderSchedule.Occurrence reminder : due) addMedicineDetails(card, reminder.medicine);
         }
         ui.gap(content, card, 12);

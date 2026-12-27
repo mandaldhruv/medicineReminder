@@ -21,7 +21,27 @@ public final class ReminderScheduleTest {
         simultaneousMedicines();
         replacingPausingAndDeleting();
         localCalendarAcrossDaylightSaving();
-        System.out.println("Passed " + checks + " schedule checks.");
+        countdownLabels();
+        System.out.println("Passed " + checks + " schedule and countdown checks.");
+    }
+
+    private static void countdownLabels() {
+        Instant now = Instant.parse("2026-12-27T12:00:00Z");
+        equal("In 39 minutes", ReminderCountdown.label(now, now.plusSeconds(39 * 60)),
+                "countdown in minutes");
+        equal("In 2 hours", ReminderCountdown.label(now, now.plusSeconds(2 * 3600 - 12)),
+                "countdown rounded to the scheduled minute");
+        equal("In 2 hours 39 minutes", ReminderCountdown.label(now, now.plusSeconds(159 * 60)),
+                "countdown in hours and minutes");
+        equal("In 2 days 3 hours 15 minutes",
+                ReminderCountdown.label(now, now.plusSeconds((2 * 24 * 60 + 195) * 60)),
+                "countdown in days, hours, and minutes");
+        equal("In 1 day 1 hour 1 minute",
+                ReminderCountdown.label(now, now.plusSeconds((25 * 60 + 1) * 60)),
+                "singular countdown units");
+        equal("In less than 1 minute", ReminderCountdown.label(now, now.plusSeconds(32)),
+                "countdown during the last minute");
+        equal("Due now", ReminderCountdown.label(now, now), "countdown at the due instant");
     }
 
     private static void dailyAndEndDate() {

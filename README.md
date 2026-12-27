@@ -12,7 +12,7 @@ The APK is debug-signed for direct installation. To build an update that preserv
 
 ## Reminders
 
-- The Today screen highlights the next scheduled time and lists today’s reminders in time order.
+- The Today screen shows the next scheduled time and a countdown in days, hours, and minutes. It lists today’s reminders in time order.
 - Use Medicines to edit, pause, resume, or delete any medicine. Each medicine can have multiple times, a start date, an optional inclusive end date, optional dose or instructions, and its own alarm sound.
 - Choose daily, selected weekdays, or every N days. Interval schedules count local calendar days from the start date. The editor previews upcoming interval dates. A missed or dismissed alarm leaves the schedule anchored to the start date.
 - Preview a phone alarm, the included tone, or an audio file. The app copies imported sounds into its private storage so they remain available after restarting the phone. The audio file picker accepts playable files up to 50 MB.
