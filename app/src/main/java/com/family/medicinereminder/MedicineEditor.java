@@ -132,7 +132,10 @@ final class MedicineEditor {
         content.setPadding(ui.dp(17), ui.dp(11), ui.dp(17), ui.dp(14));
         content.setFocusableInTouchMode(true);
         content.requestFocus();
-        content.addView(ui.heading(original == null ? "Add Medicine" : "Edit Medicine", 26));
+        LinearLayout title = ui.row();
+        title.addView(ui.backButton(this::cancel), new LinearLayout.LayoutParams(ui.dp(49), ui.dp(49)));
+        ui.weight(title, ui.heading(original == null ? "Add Medicine" : "Edit Medicine", 26), 10);
+        content.addView(title);
 
         LinearLayout identification = ui.glass();
         name = ui.input("Enter medicine name", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
@@ -189,7 +192,7 @@ final class MedicineEditor {
 
         layout.addView(ui.scroll(content), new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout footer = ui.column();
-        footer.setPadding(ui.dp(14), 0, ui.dp(14), ui.dp(8));
+        ui.frostTray(footer);
         error = ui.copy("", 14, ui.danger, true);
         error.setVisibility(TextView.GONE);
         error.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -199,7 +202,9 @@ final class MedicineEditor {
         saveButton = ui.button("Save medicine", "primary", this::save);
         ui.weight(actions, saveButton, 8);
         footer.addView(actions);
-        layout.addView(footer);
+        LinearLayout.LayoutParams tray = new LinearLayout.LayoutParams(-1, -2);
+        tray.setMargins(ui.dp(16), ui.dp(2), ui.dp(16), ui.dp(10));
+        layout.addView(footer, tray);
         activity.setContentView(ui.screen(layout));
         ui.animate(content);
     }

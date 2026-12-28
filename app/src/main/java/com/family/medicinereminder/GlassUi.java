@@ -26,6 +26,8 @@ import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -36,11 +38,15 @@ final class GlassUi {
     final int text;
     final int muted;
     final int accent;
-    final int terracotta;
+    final int indicator;
     final int danger;
     final int stroke;
     private final int glassTop;
     private final int glassBottom;
+    private final int forest;
+    private final int mint;
+    private final int canvasColor;
+    private final int ink;
     private final Typeface regular;
     private final Typeface medium;
     private final Typeface semibold;
@@ -48,14 +54,18 @@ final class GlassUi {
     GlassUi(Activity activity, boolean dark) {
         this.activity = activity;
         this.dark = dark;
-        text = dark ? 0xFFFFF9F0 : 0xFF2C2925;
-        muted = dark ? 0xFFD2C6B7 : 0xFF5F584E;
-        accent = dark ? 0xFFD9DCBE : 0xFF4B563D;
-        terracotta = dark ? 0xFFE2A58C : 0xFFAD624D;
+        forest = activity.getColor(R.color.reference_green);
+        mint = activity.getColor(R.color.reference_mint);
+        canvasColor = activity.getColor(R.color.reference_canvas);
+        ink = activity.getColor(R.color.reference_ink);
+        text = dark ? canvasColor : ink;
+        muted = dark ? 0xFFC2D4CB : 0xFF436157;
+        accent = dark ? mint : forest;
+        indicator = activity.getColor(dark ? R.color.reference_leaf : R.color.reference_emerald);
         danger = dark ? 0xFFF1B6A5 : 0xFF873E30;
-        stroke = dark ? 0x736F725A : 0xFFDCD2C2;
-        glassTop = dark ? 0xEB34372A : 0xF2FFF9F0;
-        glassBottom = dark ? 0xDD2D3025 : 0xE8FFF9F0;
+        stroke = dark ? 0x8D809F91 : 0xE6FFFFFF;
+        glassTop = dark ? 0xC83A4942 : withAlpha(canvasColor, 234);
+        glassBottom = dark ? 0xCF27332E : withAlpha(mint, 157);
         regular = font("Regular");
         medium = font("Medium");
         semibold = font("SemiBold");
@@ -82,11 +92,18 @@ final class GlassUi {
         return row;
     }
 
-    FrameLayout screen(LinearLayout content) {
+    FrameLayout screen(View content) {
         FrameLayout frame = new FrameLayout(activity);
         frame.addView(new Backdrop(), new FrameLayout.LayoutParams(-1, -1));
         frame.addView(content, new FrameLayout.LayoutParams(-1, -1));
         return frame;
+    }
+
+    void frostTray(LinearLayout tray) {
+        tray.setPadding(dp(8), dp(8), dp(8), dp(8));
+        tray.setElevation(dp(9));
+        tray.setBackground(shape(dark ? 0xD0425149 : withAlpha(canvasColor, 236),
+                dark ? 0xDD25362E : withAlpha(mint, 182), 28, stroke));
     }
 
     ScrollView scroll(LinearLayout inner) {
@@ -100,13 +117,13 @@ final class GlassUi {
     LinearLayout glass() {
         LinearLayout panel = column();
         panel.setPadding(dp(16), dp(14), dp(16), dp(14));
-        panel.setBackground(shape(glassTop, glassBottom, 23, stroke));
+        panel.setBackground(shape(glassTop, glassBottom, 24, stroke));
         return panel;
     }
 
     void hero(LinearLayout panel) {
-        int top = dark ? 0xF53C4131 : 0xFCFFF9F0;
-        int bottom = dark ? 0xEA373B2E : 0xF0FCF5E9;
+        int top = dark ? 0xD43F5147 : withAlpha(canvasColor, 244);
+        int bottom = dark ? 0xEA293A32 : withAlpha(mint, 202);
         panel.setBackground(shape(top, bottom, 26, stroke));
     }
 
@@ -125,6 +142,17 @@ final class GlassUi {
         return label;
     }
 
+    LinearLayout markedHeading(String value) {
+        LinearLayout label = row();
+        View dot = new View(activity);
+        dot.setBackground(shape(indicator, indicator, 9, 0));
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(9), dp(9));
+        size.rightMargin = dp(8);
+        label.addView(dot, size);
+        label.addView(copy(value, 16, accent, true));
+        return label;
+    }
+
     Button button(String value, String kind, Runnable action) {
         Button button = new Button(activity);
         button.setAllCaps(false);
@@ -135,14 +163,15 @@ final class GlassUi {
         button.setMinimumHeight(dp(50));
         button.setMinimumWidth(0);
         button.setMinWidth(0);
+        button.setStateListAnimator(null);
         button.setPadding(dp(11), dp(6), dp(11), dp(6));
         int backgroundTop = glassTop;
         int backgroundBottom = glassBottom;
         int foreground = accent;
         if ("primary".equals(kind) || "selected".equals(kind)) {
-            backgroundTop = 0xFF4B563D;
-            backgroundBottom = 0xFF4B563D;
-            foreground = 0xFFFFF9F0;
+            backgroundTop = "selected".equals(kind) ? activity.getColor(R.color.reference_selected) : forest;
+            backgroundBottom = backgroundTop;
+            foreground = canvasColor;
             button.setSelected("selected".equals(kind));
         } else if ("stop".equals(kind)) {
             backgroundTop = 0xFF873E35;
@@ -155,13 +184,65 @@ final class GlassUi {
             backgroundBottom = Color.TRANSPARENT;
         }
         int border = "flat".equals(kind) ? 0 : "stop".equals(kind) ? 0xFFAD6B5E : stroke;
-        GradientDrawable fill = shape(backgroundTop, backgroundBottom, 15, border);
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(dark ? 0x35E7DBC3 : 0x30566144),
-                fill, shape(Color.WHITE, Color.WHITE, 15, 0)));
+        GradientDrawable fill = shape(backgroundTop, backgroundBottom, 17, border);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(dark ? 0x35DCF6E9 : 0x30114435),
+                fill, shape(Color.WHITE, Color.WHITE, 17, 0)));
         button.setTextColor(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled}, new int[0]},
                 new int[]{muted, foreground}));
         button.setOnClickListener(view -> action.run());
         return button;
+    }
+
+    Button iconButton(String label, int icon, String kind, Runnable action) {
+        Button button = button(label, kind, action);
+        button.setPadding(dp(2), dp(7), dp(2), dp(6));
+        button.setMinHeight(dp(56));
+        button.setMinimumHeight(dp(56));
+        button.setTextSize(13);
+        button.setMaxLines(1);
+        button.setAutoSizeTextTypeUniformWithConfiguration(10, 13, 1,
+                android.util.TypedValue.COMPLEX_UNIT_SP);
+        button.setCompoundDrawablePadding(dp(2));
+        button.setCompoundDrawables(null, iconDrawable(icon, 22, button.getCurrentTextColor()), null, null);
+        return button;
+    }
+
+    ImageButton backButton(Runnable action) {
+        ImageButton button = new ImageButton(activity);
+        button.setImageDrawable(iconDrawable(R.drawable.ic_back, 22, accent));
+        button.setScaleType(ImageView.ScaleType.CENTER);
+        button.setContentDescription("Back");
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x227FDB9A),
+                shape(glassTop, glassBottom, 23, stroke), null));
+        button.setOnClickListener(view -> action.run());
+        return button;
+    }
+
+    ImageView rowIcon(int icon, boolean tile) {
+        ImageView image = new ImageView(activity);
+        image.setImageDrawable(iconDrawable(icon, 22, accent));
+        image.setScaleType(ImageView.ScaleType.CENTER);
+        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        if (tile) {
+            int tint = dark ? withAlpha(mint, 36) : withAlpha(forest, 26);
+            image.setBackground(shape(tint, tint, 14, 0));
+        }
+        return image;
+    }
+
+    void rowAction(LinearLayout card, String description, Runnable action) {
+        card.setFocusable(true);
+        card.setContentDescription(description);
+        card.setOnClickListener(view -> action.run());
+        card.setForeground(new RippleDrawable(ColorStateList.valueOf(dark ? 0x28DCF6E9 : 0x20114435),
+                null, shape(Color.WHITE, Color.WHITE, 24, 0)));
+    }
+
+    private Drawable iconDrawable(int icon, int size, int tint) {
+        Drawable drawable = activity.getDrawable(icon).mutate();
+        drawable.setTint(tint);
+        drawable.setBounds(0, 0, dp(size), dp(size));
+        return drawable;
     }
 
     Button stopAlarm(Runnable action) {
@@ -192,8 +273,8 @@ final class GlassUi {
         field.setInputType(type);
         field.setPadding(dp(12), dp(9), dp(12), dp(9));
         field.setMinHeight(dp(52));
-        field.setBackground(shape(dark ? 0xFF282A20 : 0xFFFFFBF5,
-                dark ? 0xFF282A20 : 0xFFFFFBF5, 13, dark ? 0xFF777861 : 0xFFBAAE99));
+        field.setBackground(shape(dark ? 0xBA1D2A24 : withAlpha(canvasColor, 230),
+                dark ? 0xCB22302A : withAlpha(mint, 100), 15, dark ? 0xAA7D9D8F : 0xFFADC8BA));
         return field;
     }
 
@@ -235,6 +316,10 @@ final class GlassUi {
         return drawable;
     }
 
+    private static int withAlpha(int color, int alpha) {
+        return (color & 0x00FFFFFF) | (alpha << 24);
+    }
+
     final class Sheet {
         final Dialog dialog = new Dialog(activity);
         final LinearLayout content = column();
@@ -243,11 +328,10 @@ final class GlassUi {
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
             LinearLayout outer = column();
             outer.setPadding(dp(16), dp(12), dp(16), dp(12));
-            outer.setBackground(shape(dark ? 0xFA34372A : 0xFAFFF9F0,
-                    dark ? 0xF52D3025 : 0xF5FFF9F0, 26, stroke));
+            outer.setBackground(shape(dark ? 0xF0374840 : withAlpha(canvasColor, 247),
+                    dark ? 0xFA263831 : withAlpha(mint, 229), 29, stroke));
             View handle = new View(activity);
-            handle.setBackground(shape(dark ? 0xFFABA687 : 0xFF8F8776,
-                    dark ? 0xFFABA687 : 0xFF8F8776, 4, 0));
+            handle.setBackground(shape(muted, muted, 4, 0));
             LinearLayout.LayoutParams handleLayout = new LinearLayout.LayoutParams(dp(40), dp(4));
             handleLayout.gravity = Gravity.CENTER_HORIZONTAL;
             outer.addView(handle, handleLayout);
@@ -262,6 +346,12 @@ final class GlassUi {
                 window.setGravity(Gravity.BOTTOM);
                 window.setDimAmount(dark ? 0.55f : 0.28f);
                 window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                if (Build.VERSION.SDK_INT >= 31 && activity.getWindowManager().isCrossWindowBlurEnabled()) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+                    WindowManager.LayoutParams attributes = window.getAttributes();
+                    attributes.setBlurBehindRadius(dp(14));
+                    window.setAttributes(attributes);
+                }
                 window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                         | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
                 window.setWindowAnimations(android.R.style.Animation_InputMethod);
@@ -299,11 +389,11 @@ final class GlassUi {
         @Override
         protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
             if (width == 0 || height == 0) return;
-            paint.setColor(dark ? 0xFF211B17 : 0xFFF5EFE4);
-            ivory.setShader(new RadialGradient(width * .14f, height * .17f, width * 1.3f,
-                    dark ? 0x514F3D30 : 0xA6FFF9F0, Color.TRANSPARENT, Shader.TileMode.CLAMP));
-            olive.setShader(new RadialGradient(width * .97f, height * .75f, width * 1.05f,
-                    dark ? 0x4B454A34 : 0x35CCD0B7, Color.TRANSPARENT, Shader.TileMode.CLAMP));
+            paint.setColor(dark ? ink : canvasColor);
+            ivory.setShader(new RadialGradient(width * .16f, height * .19f, width * 1.18f,
+                    withAlpha(mint, dark ? 24 : 215), Color.TRANSPARENT, Shader.TileMode.CLAMP));
+            olive.setShader(new RadialGradient(width * .95f, height * .78f, width * 1.21f,
+                    withAlpha(indicator, dark ? 32 : 42), Color.TRANSPARENT, Shader.TileMode.CLAMP));
         }
 
         @Override

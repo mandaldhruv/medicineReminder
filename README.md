@@ -20,7 +20,7 @@ The APK is debug-signed for direct installation. To build an update that preserv
 - Preview a phone alarm, the included tone, or an audio file. The app copies imported sounds into its private storage so they remain available after restarting the phone. The audio file picker accepts playable files up to 50 MB.
 - When more than one medicine is due, the app posts a notification for each and cycles through their sounds. Sound stops automatically after two minutes if left ringing.
 - Android controls lock-screen notification visibility and alarm volume. Allow exact alarms and notifications for reminders to ring and show the stop controls. After using Android’s **Force stop** command, open Medicine Reminder again to restore alarms.
-- Follow the phone’s appearance setting or choose Light or Dark. Poppins is bundled under the [SIL Open Font License](app/src/main/assets/fonts/OFL.txt).
+- Follow the phone’s appearance setting or choose Light or Dark. Both use the same mint and forest-green frosted design, with a floating navigation bar for Today, Medicines, and Settings. Poppins is bundled under the [SIL Open Font License](app/src/main/assets/fonts/OFL.txt).
 
 ## Build and test
 

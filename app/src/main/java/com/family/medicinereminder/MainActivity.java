@@ -13,6 +13,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.view.Gravity;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Toast;
@@ -30,6 +32,9 @@ import java.util.Locale;
 public final class MainActivity extends Activity {
     private static final int REQUEST_NOTIFICATIONS = 10;
     private static final String[] TABS = {"Today", "Medicines", "Settings"};
+    private static final int[] TAB_ICONS = {
+            R.drawable.ic_calendar_outline, R.drawable.ic_capsule_outline, R.drawable.ic_sliders
+    };
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable tick = this::checkToday;
     GlassUi ui;
@@ -125,30 +130,35 @@ public final class MainActivity extends Activity {
     private void showTab(int selection, boolean animate, boolean keepScroll) {
         int oldScroll = keepScroll && scroller != null ? scroller.getScrollY() : 0;
         tab = selection;
-        LinearLayout screen = ui.column();
         LinearLayout content = ui.column();
         content.setPadding(ui.dp(17), ui.dp(12), ui.dp(17), ui.dp(16));
         if (tab == 0) today(content);
         else if (tab == 1) medicines(content);
         else settings(content);
         scroller = ui.scroll(content);
-        screen.addView(scroller, new LinearLayout.LayoutParams(-1, 0, 1));
+        scroller.setPadding(0, 0, 0, ui.dp(85));
+        FrameLayout screen = ui.screen(scroller);
 
         LinearLayout navigation = ui.row();
-        navigation.setPadding(ui.dp(12), ui.dp(5), ui.dp(12), ui.dp(7));
+        ui.frostTray(navigation);
         for (int index = 0; index < TABS.length; index++) {
             final int destination = index;
-            android.widget.Button button = ui.button(TABS[index], index == tab ? "selected" : "flat",
-                    () -> showTab(destination, true, false));
-            button.setPadding(ui.dp(4), ui.dp(6), ui.dp(4), ui.dp(6));
-            button.setSingleLine(true);
-            button.setAutoSizeTextTypeUniformWithConfiguration(10, 15, 1,
-                    android.util.TypedValue.COMPLEX_UNIT_SP);
-            button.setStateListAnimator(null);
+            android.widget.Button button = ui.iconButton(TABS[index], TAB_ICONS[index],
+                    index == tab ? "selected" : "flat", () -> {
+                        if (destination != tab) showTab(destination, true, false);
+                    });
             ui.weight(navigation, button, index == 0 ? 0 : 4);
         }
-        screen.addView(navigation);
-        setContentView(ui.screen(screen));
+        FrameLayout.LayoutParams dock = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        dock.setMargins(ui.dp(16), 0, ui.dp(16), ui.dp(10));
+        screen.addView(navigation, dock);
+        ScrollView pageScroll = scroller;
+        navigation.addOnLayoutChangeListener((view, left, top, right, bottom, previousLeft,
+                                              previousTop, previousRight, previousBottom) -> {
+            int clearance = bottom - top + ui.dp(14);
+            if (pageScroll.getPaddingBottom() != clearance) pageScroll.setPadding(0, 0, 0, clearance);
+        });
+        setContentView(screen);
         if (oldScroll > 0) scroller.post(() -> scroller.scrollTo(0, oldScroll));
         if (animate) ui.animate(content);
     }
@@ -199,17 +209,14 @@ public final class MainActivity extends Activity {
             ui.gap(content, empty, 6);
         }
         for (ReminderSchedule.Occurrence reminder : reminders) {
-            LinearLayout card = ui.glass();
-            card.addView(ui.copy(AlarmNotifications.time(this, reminder.time), 16, ui.accent, true));
-            addMedicineDetails(card, reminder.medicine);
-            ui.gap(content, card, 7);
+            showMedicineRow(content, reminder.medicine, AlarmNotifications.time(this, reminder.time), "");
         }
     }
 
     private void showMainAlarms(LinearLayout content, List<AlarmEvent> alarms) {
         LinearLayout card = ui.glass();
         ui.hero(card);
-        card.addView(ui.heading("Alarm ringing", 18));
+        card.addView(ui.markedHeading("Alarm ringing"));
         for (AlarmEvent event : alarms) {
             ui.gap(card, ui.copy(event.medicine.name + " • " + AlarmNotifications.time(this, event.time),
                     18, ui.text, true), 4);
@@ -280,17 +287,7 @@ public final class MainActivity extends Activity {
                           LocalDate today, Instant now, ZoneId zone) {
         LinearLayout card = ui.glass();
         ui.hero(card);
-        LinearLayout heading = ui.row();
-        android.view.View indicator = new android.view.View(this);
-        android.graphics.drawable.GradientDrawable dot = new android.graphics.drawable.GradientDrawable();
-        dot.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-        dot.setColor(ui.terracotta);
-        indicator.setBackground(dot);
-        LinearLayout.LayoutParams dotLayout = new LinearLayout.LayoutParams(ui.dp(9), ui.dp(9));
-        dotLayout.rightMargin = ui.dp(8);
-        heading.addView(indicator, dotLayout);
-        heading.addView(ui.copy("Next Reminder", 16, ui.accent, true));
-        card.addView(heading);
+        card.addView(ui.markedHeading("Next Reminder"));
         Instant next = FollowUpSchedule.next(medicines, pending, now, zone);
         if (next == null) {
             ui.gap(card, ui.copy("No upcoming reminders", 22, ui.text, true), 4);
@@ -336,24 +333,45 @@ public final class MainActivity extends Activity {
             ui.gap(content, empty, 12);
         }
         for (Medicine medicine : medicines) {
-            LinearLayout card = ui.glass();
-            addMedicineDetails(card, medicine);
             String status = medicine.paused ? "Paused"
                     : medicine.end != null && medicine.end.isBefore(LocalDate.now()) ? "Ended" : "";
             String repeat = repeatLabel(medicine.repeat, medicine.interval);
-            ui.gap(card, ui.copy(status.isEmpty() ? repeat : status + "  •  " + repeat,
-                    14, ui.accent, true), 4);
+            String schedule = status.isEmpty() ? repeat : status + " • " + repeat;
+            if (medicine.followUp != null) {
+                int minutes = medicine.followUp.minutes;
+                schedule += "\nFollow-up in " + minutes + (minutes == 1 ? " minute" : " minutes");
+            }
             StringBuilder times = new StringBuilder();
             for (java.time.LocalTime time : medicine.times) {
                 if (times.length() > 0) times.append("  •  ");
                 times.append(AlarmNotifications.time(this, time));
             }
-            card.addView(ui.copy(times, 15, ui.muted, false));
-            android.widget.Button options = ui.button("Manage", "flat", () -> manage(medicine));
-            options.setContentDescription("Manage " + medicine.name);
-            ui.gap(card, options, 4);
-            ui.gap(content, card, 8);
+            showMedicineRow(content, medicine, times.toString(), schedule);
         }
+    }
+
+    private void showMedicineRow(LinearLayout content, Medicine medicine, String times, String schedule) {
+        LinearLayout card = ui.glass();
+        LinearLayout row = ui.row();
+        row.addView(ui.rowIcon(R.drawable.ic_capsule_outline, true),
+                new LinearLayout.LayoutParams(ui.dp(43), ui.dp(43)));
+        LinearLayout detail = ui.column();
+        detail.addView(ui.copy(medicine.name, 18, ui.text, true));
+        if (!times.isEmpty()) ui.gap(detail, ui.copy(times, 15, ui.accent, true), 1);
+        if (!schedule.isEmpty()) ui.gap(detail, ui.copy(schedule, 14, ui.muted, false), 2);
+        if (!medicine.instructions.isEmpty()) {
+            ui.gap(detail, ui.copy(medicine.instructions, 14, ui.muted, false), 2);
+        }
+        ui.weight(row, detail, 12);
+        row.addView(ui.rowIcon(R.drawable.ic_chevron_right, false),
+                new LinearLayout.LayoutParams(ui.dp(24), ui.dp(40)));
+        card.addView(row);
+        String description = "Manage " + medicine.name;
+        if (!times.isEmpty()) description += ", " + times;
+        if (!schedule.isEmpty()) description += ", " + schedule;
+        if (!medicine.instructions.isEmpty()) description += ", " + medicine.instructions;
+        ui.rowAction(card, description, () -> manage(medicine));
+        ui.gap(content, card, 8);
     }
 
     private void manage(Medicine medicine) {
@@ -405,16 +423,22 @@ public final class MainActivity extends Activity {
         appearance.addView(ui.heading("Appearance", 19));
         String theme = settings.getString("theme", "system");
         String[] values = {"system", "light", "dark"};
-        String[] labels = {"Follow phone", "Light", "Dark"};
+        String[] labels = {"System", "Light", "Dark"};
+        int[] icons = {R.drawable.ic_theme_system, R.drawable.ic_theme_light, R.drawable.ic_theme_dark};
+        LinearLayout themes = ui.row();
         for (int index = 0; index < values.length; index++) {
             String value = values[index];
-            ui.gap(appearance, ui.button(labels[index], value.equals(theme) ? "selected" : "secondary",
+            android.widget.Button button = ui.iconButton(labels[index], icons[index],
+                    value.equals(theme) ? "selected" : "secondary",
                     () -> {
                         if (value.equals(theme)) return;
                         settings.edit().putString("theme", value).apply();
                         recreate();
-                    }), 6);
+                    });
+            if (index == 0) button.setContentDescription("Follow phone theme");
+            ui.weight(themes, button, index == 0 ? 0 : 6);
         }
+        ui.gap(appearance, themes, 8);
         ui.gap(content, appearance, 10);
         permissionCard(content);
         LinearLayout volume = ui.glass();
@@ -432,7 +456,7 @@ public final class MainActivity extends Activity {
         LinearLayout card = ui.glass();
         card.addView(ui.heading("Reminder permissions", 19));
         if (AlarmScheduler.allowed(this)) {
-            ui.gap(card, ui.copy("Exact alarms are allowed.", 15, ui.muted, false), 3);
+            permissionStatus(card, "Exact alarms");
         } else {
             ui.gap(card, ui.copy("Allow exact alarms so reminders can ring at the times you choose.",
                     15, ui.muted, false), 3);
@@ -441,13 +465,20 @@ public final class MainActivity extends Activity {
                             Uri.parse("package:" + getPackageName())))), 7);
         }
         if (AlarmNotifications.allowed(this)) {
-            ui.gap(card, ui.copy("Alarm notifications are allowed.", 15, ui.muted, false), 6);
+            permissionStatus(card, "Notifications");
         } else {
             ui.gap(card, ui.copy("Allow notifications to see each reminder and stop its sound.",
                     15, ui.muted, false), 8);
             ui.gap(card, ui.button("Allow notifications", "secondary", this::requestNotifications), 7);
         }
         ui.gap(content, card, 11);
+    }
+
+    private void permissionStatus(LinearLayout card, String label) {
+        LinearLayout row = ui.row();
+        ui.weight(row, ui.copy(label, 15, ui.text, true), 0);
+        row.addView(ui.copy("Allowed", 14, ui.accent, false));
+        ui.gap(card, row, 8);
     }
 
     private void requestNotifications() {

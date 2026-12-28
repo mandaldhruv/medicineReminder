@@ -1,0 +1,9 @@
+<resources>
+    <color name="reference_green">#114435</color>
+    <color name="reference_selected">#124735</color>
+    <color name="reference_mint">#DCF6E9</color>
+    <color name="reference_canvas">#F7FDFB</color>
+    <color name="reference_leaf">#7FDB9A</color>
+    <color name="reference_ink">#141F1B</color>
+    <color name="reference_emerald">#399C66</color>
+</resources>
