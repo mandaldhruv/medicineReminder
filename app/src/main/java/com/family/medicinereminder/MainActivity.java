@@ -136,8 +136,10 @@ public final class MainActivity extends Activity {
         else if (tab == 1) medicines(content);
         else settings(content);
         scroller = ui.scroll(content);
-        scroller.setPadding(0, 0, 0, ui.dp(85));
         FrameLayout screen = ui.screen(scroller);
+        FrameLayout.LayoutParams page = (FrameLayout.LayoutParams) scroller.getLayoutParams();
+        page.bottomMargin = ui.dp(85);
+        scroller.setLayoutParams(page);
 
         LinearLayout navigation = ui.row();
         ui.frostTray(navigation);
@@ -156,7 +158,10 @@ public final class MainActivity extends Activity {
         navigation.addOnLayoutChangeListener((view, left, top, right, bottom, previousLeft,
                                               previousTop, previousRight, previousBottom) -> {
             int clearance = bottom - top + ui.dp(14);
-            if (pageScroll.getPaddingBottom() != clearance) pageScroll.setPadding(0, 0, 0, clearance);
+            if (page.bottomMargin != clearance) {
+                page.bottomMargin = clearance;
+                pageScroll.setLayoutParams(page);
+            }
         });
         setContentView(screen);
         if (oldScroll > 0) scroller.post(() -> scroller.scrollTo(0, oldScroll));
