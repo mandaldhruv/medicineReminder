@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.graphics.drawable.Drawable;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -15,6 +16,8 @@ import android.text.TextWatcher;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.Switch;
 import android.widget.TextView;
 
@@ -287,8 +290,13 @@ final class MedicineEditor {
 
     private void updateSchedule() {
         schedule.removeAllViews();
-        Button choose = ui.button(MainActivity.repeatLabel(repeat, interval() < 1 ? 2 : interval()),
+        Button choose = ui.button(MainActivity.repeatLabel(repeat, Math.max(1, interval())),
                 "secondary", this::chooseRepeat);
+        Drawable chevron = activity.getDrawable(R.drawable.ic_chevron_right);
+        if (chevron != null) {
+            chevron.setTint(ui.accent);
+            choose.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, chevron, null);
+        }
         ui.label(schedule, "Repeat schedule", choose);
         previewDates = null;
         if (repeat == Medicine.Repeat.WEEKDAYS) {
@@ -309,39 +317,88 @@ final class MedicineEditor {
                 ui.weight(row, dayButton, index % 4 == 0 ? 0 : 4);
             }
         } else if (repeat == Medicine.Repeat.INTERVAL) {
-            EditText interval = ui.input("2", NUMBER);
-            interval.setFilters(new InputFilter[]{new InputFilter.LengthFilter(10)});
-            interval.setText(intervalText);
-            ui.label(schedule, "Number of days between reminders", interval);
+            ui.gap(schedule, ui.copy(intervalHelp(interval()), 14, ui.muted, false), 4);
+            ui.gap(schedule, ui.heading("Upcoming reminder dates", 15), 12);
             previewDates = ui.copy("", 14, ui.muted, false);
             previewDates.setAccessibilityLiveRegion(TextView.ACCESSIBILITY_LIVE_REGION_POLITE);
-            ui.gap(schedule, previewDates, 8);
-            interval.addTextChangedListener(new TextWatcher() {
-                @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
-                @Override public void onTextChanged(CharSequence text, int start, int before, int count) {
-                    intervalText = text.toString();
-                    choose.setText(MainActivity.repeatLabel(repeat, Math.max(1, interval())));
-                    updatePreviewDates();
-                }
-                @Override public void afterTextChanged(Editable text) { }
-            });
+            ui.gap(schedule, previewDates, 2);
             updatePreviewDates();
         }
     }
 
     private void chooseRepeat() {
         GlassUi.Sheet sheet = ui.sheet("Repeat schedule");
-        for (Medicine.Repeat option : Medicine.Repeat.values()) {
-            String label = option == Medicine.Repeat.INTERVAL ? "Every N days"
-                    : MainActivity.repeatLabel(option, 1);
-            ui.gap(sheet.content, ui.button(label, option == repeat ? "selected" : "secondary", () -> {
-                repeat = option;
-                updateSchedule();
-                sheet.close();
-            }), 5);
+        RadioGroup options = new RadioGroup(activity);
+        Medicine.Repeat[] repeats = Medicine.Repeat.values();
+        for (int index = 0; index < repeats.length; index++) {
+            Medicine.Repeat option = repeats[index];
+            RadioButton radio = new RadioButton(activity);
+            radio.setId(android.view.View.generateViewId());
+            radio.setTag(option);
+            radio.setText(option == Medicine.Repeat.INTERVAL ? "Custom interval" : MainActivity.repeatLabel(option, 1));
+            radio.setTextColor(ui.text);
+            radio.setTypeface(name.getTypeface());
+            radio.setTextSize(16);
+            radio.setMinHeight(ui.dp(50));
+            options.addView(radio, new RadioGroup.LayoutParams(-1, -2));
+            if (option == repeat) options.check(radio.getId());
         }
-        ui.gap(sheet.content, ui.button("Cancel", "flat", sheet::close), 5);
+        ui.gap(sheet.content, options, 5);
+        LinearLayout custom = ui.column();
+        LinearLayout phrase = ui.row();
+        phrase.addView(ui.copy("Every", 17, ui.text, true));
+        EditText days = ui.input("2", NUMBER);
+        days.setGravity(android.view.Gravity.CENTER);
+        days.setContentDescription("Repeat interval in days");
+        days.setFilters(new InputFilter[]{new InputFilter.LengthFilter(10)});
+        days.setSelectAllOnFocus(true);
+        days.setText(intervalText);
+        ui.weight(phrase, days, 12);
+        TextView unit = ui.copy("days", 17, ui.text, true);
+        LinearLayout.LayoutParams unitLayout = new LinearLayout.LayoutParams(-2, -2);
+        unitLayout.leftMargin = ui.dp(12);
+        phrase.addView(unit, unitLayout);
+        ui.gap(custom, phrase, 8);
+        TextView helper = ui.copy(intervalHelp(interval()), 14, ui.muted, false);
+        ui.gap(custom, helper, 4);
+        custom.setVisibility(repeat == Medicine.Repeat.INTERVAL ? LinearLayout.VISIBLE : LinearLayout.GONE);
+        ui.gap(sheet.content, custom, 4);
+        options.setOnCheckedChangeListener((group, selected) -> {
+            Medicine.Repeat choice = (Medicine.Repeat) group.findViewById(selected).getTag();
+            custom.setVisibility(choice == Medicine.Repeat.INTERVAL ? LinearLayout.VISIBLE : LinearLayout.GONE);
+        });
+        days.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence value, int start, int before, int count) {
+                int interval = integer(value.toString());
+                unit.setText(interval == 1 ? "day" : "days");
+                helper.setText(intervalHelp(interval));
+            }
+            @Override public void afterTextChanged(Editable value) { }
+        });
+        unit.setText(interval() == 1 ? "day" : "days");
+        ui.gap(sheet.content, ui.button("Done", "primary", () -> {
+            Medicine.Repeat choice = (Medicine.Repeat) options.findViewById(options.getCheckedRadioButtonId()).getTag();
+            if (choice == Medicine.Repeat.INTERVAL) {
+                int interval = integer(days.getText().toString());
+                if (interval < 1) {
+                    days.setError("Enter a number of days greater than zero.");
+                    return;
+                }
+                intervalText = String.valueOf(interval);
+            }
+            repeat = choice;
+            updateSchedule();
+            sheet.close();
+        }), 12);
         sheet.show();
+    }
+
+    private String intervalHelp(int interval) {
+        if (interval < 1) return "Enter a number of days greater than zero.";
+        if (interval == 1) return "Reminds you every day";
+        if (interval == 2) return "Skips one day between reminders";
+        return "Skips " + (interval - 1) + " days between reminders";
     }
 
     private void updatePreviewDates() {
@@ -361,10 +418,16 @@ final class MedicineEditor {
             earliest = earliest.plusDays(1);
         }
         List<LocalDate> dates = ReminderSchedule.previewDates(example, earliest, 5);
-        StringBuilder preview = new StringBuilder("Upcoming reminder dates");
-        if (dates.isEmpty()) preview.append("\nNo upcoming dates in this range.");
+        if (dates.isEmpty()) {
+            previewDates.setText("No upcoming dates in this range.");
+            return;
+        }
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.getDefault());
-        for (LocalDate date : dates) preview.append("\n").append(date.format(formatter));
+        StringBuilder preview = new StringBuilder();
+        for (LocalDate date : dates) {
+            if (preview.length() > 0) preview.append('\n');
+            preview.append(date.format(formatter));
+        }
         previewDates.setText(preview);
     }
 
