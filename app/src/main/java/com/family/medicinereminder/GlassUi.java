@@ -1,5 +1,7 @@
 package com.family.medicinereminder;
 
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.Dialog;
@@ -23,6 +25,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.animation.LinearInterpolator;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -143,9 +146,14 @@ final class GlassUi {
     }
 
     LinearLayout markedHeading(String value) {
+        return markedHeading(value, false);
+    }
+
+    LinearLayout markedHeading(String value, boolean live) {
         LinearLayout label = row();
-        View dot = new View(activity);
+        View dot = live ? new LiveDot() : new View(activity);
         dot.setBackground(shape(indicator, indicator, 9, 0));
+        dot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(9), dp(9));
         size.rightMargin = dp(8);
         label.addView(dot, size);
@@ -318,6 +326,44 @@ final class GlassUi {
 
     private static int withAlpha(int color, int alpha) {
         return (color & 0x00FFFFFF) | (alpha << 24);
+    }
+
+    private final class LiveDot extends View {
+        private final ObjectAnimator blink = ObjectAnimator.ofFloat(this, View.ALPHA, 1f, 1f, 0.16f, 0.16f, 1f);
+
+        LiveDot() {
+            super(activity);
+            blink.setDuration(1600);
+            blink.setInterpolator(new LinearInterpolator());
+            blink.setRepeatCount(ValueAnimator.INFINITE);
+        }
+
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            updateBlink(isShown() && getWindowVisibility() == VISIBLE);
+        }
+
+        @Override
+        public void onVisibilityAggregated(boolean visible) {
+            super.onVisibilityAggregated(visible);
+            updateBlink(visible);
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            updateBlink(false);
+            super.onDetachedFromWindow();
+        }
+
+        private void updateBlink(boolean visible) {
+            if (visible && ValueAnimator.areAnimatorsEnabled()) {
+                if (!blink.isStarted()) blink.start();
+            } else {
+                blink.cancel();
+                setAlpha(1f);
+            }
+        }
     }
 
     final class Sheet {

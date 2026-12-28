@@ -292,8 +292,8 @@ public final class MainActivity extends Activity {
                           LocalDate today, Instant now, ZoneId zone) {
         LinearLayout card = ui.glass();
         ui.hero(card);
-        card.addView(ui.markedHeading("Next Reminder"));
         Instant next = FollowUpSchedule.next(medicines, pending, now, zone);
+        card.addView(ui.markedHeading("Next Reminder", next != null));
         if (next == null) {
             ui.gap(card, ui.copy("No upcoming reminders", 22, ui.text, true), 4);
         } else {
