@@ -22,6 +22,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -163,26 +164,23 @@ public final class MainActivity extends Activity {
         Instant now = Instant.now();
         ZoneId zone = ZoneId.systemDefault();
         List<FollowUpSchedule.Dose> pending = FollowUpSchedule.pending(store.followUps(), now.toEpochMilli());
-        List<AlarmEvent> ringingFollowUps = RingingService.followUpAlarms();
-        if (RingingService.isRinging() && RingingService.alarmCount() > ringingFollowUps.size()) {
-            ui.gap(content, ui.button("Stop all alarm sounds", "danger", () -> {
-                RingingService.silence();
-                showTab(0, false, true);
-            }), 8);
+        List<AlarmEvent> alarms = RingingService.currentAlarms();
+        List<AlarmEvent> mainAlarms = new ArrayList<>();
+        for (AlarmEvent alarm : alarms) {
+            if (alarm.followUp == null) mainAlarms.add(alarm);
         }
+        if (!mainAlarms.isEmpty()) showMainAlarms(content, mainAlarms);
         if (showTaken()) {
             LinearLayout card = ui.glass();
             card.addView(ui.heading(takenName + " marked as taken", 19));
             ui.gap(card, ui.copy("Follow-up canceled", 15, ui.muted, false), 3);
             ui.gap(content, card, 9);
         }
-        for (AlarmEvent event : ringingFollowUps) {
-            showRingingFollowUp(content, event);
-            if (event.followUp.mainAt == event.followUp.dueAt) {
-                showFollowUpQuestion(content, event.medicine, event.followUp, zone);
-            }
+        for (AlarmEvent event : alarms) {
+            if (event.followUp != null) showRingingFollowUp(content, event);
         }
         for (FollowUpSchedule.Dose dose : pending) {
+            if (!dose.canAnswer(now.toEpochMilli()) || RingingService.mainAlarmRinging(dose.key)) continue;
             Medicine medicine = Medicine.find(list, dose.medicineId);
             if (medicine != null) showFollowUpQuestion(content, medicine, dose, zone);
         }
@@ -208,6 +206,21 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void showMainAlarms(LinearLayout content, List<AlarmEvent> alarms) {
+        LinearLayout card = ui.glass();
+        ui.hero(card);
+        card.addView(ui.heading("Alarm ringing", 18));
+        for (AlarmEvent event : alarms) {
+            ui.gap(card, ui.copy(event.medicine.name + " • " + AlarmNotifications.time(this, event.time),
+                    18, ui.text, true), 4);
+        }
+        ui.gap(card, ui.stopAlarm(() -> {
+            RingingService.stopMainAlarms();
+            showTab(0, false, true);
+        }), 10);
+        ui.gap(content, card, 10);
+    }
+
     private void showFollowUpQuestion(LinearLayout content, Medicine medicine,
                                       FollowUpSchedule.Dose dose, ZoneId zone) {
         LinearLayout card = ui.glass();
@@ -215,8 +228,7 @@ public final class MainActivity extends Activity {
         card.addView(ui.heading("Kya aapne " + medicine.name + " le li?", 20));
         String followTime = AlarmNotifications.time(this, Instant.ofEpochMilli(dose.dueAt).atZone(zone).toLocalTime());
         String mainTime = AlarmNotifications.time(this, Instant.ofEpochMilli(dose.mainAt).atZone(zone).toLocalTime());
-        String detail = dose.status == FollowUpSchedule.Status.SENT ? "Follow-up ringing"
-                : dose.status == FollowUpSchedule.Status.NOT_TAKEN ? "Follow-up kept for " + followTime
+        String detail = dose.status == FollowUpSchedule.Status.NOT_TAKEN ? "Follow-up kept for " + followTime
                 : "Follow-up at " + followTime;
         ui.gap(card, ui.copy(detail, 15, ui.muted, false), 3);
         if (medicine.times.size() > 1) {
@@ -226,18 +238,17 @@ public final class MainActivity extends Activity {
         android.widget.Button yes = ui.button("Yes", "primary", () -> answerFollowUp(medicine, dose, true));
         yes.setContentDescription("Yes, I took " + medicine.name + " for " + mainTime);
         ui.weight(actions, yes, 0);
-        if (dose.status != FollowUpSchedule.Status.SENT) {
-            android.widget.Button no = ui.button("No", dose.status == FollowUpSchedule.Status.NOT_TAKEN
-                    ? "selected" : "secondary", () -> answerFollowUp(medicine, dose, false));
-            no.setContentDescription("No, keep the follow-up for " + medicine.name + " at " + mainTime);
-            ui.weight(actions, no, 8);
-        }
+        android.widget.Button no = ui.button("No", dose.status == FollowUpSchedule.Status.NOT_TAKEN
+                ? "selected" : "secondary", () -> answerFollowUp(medicine, dose, false));
+        no.setContentDescription("No, keep the follow-up for " + medicine.name + " at " + mainTime);
+        ui.weight(actions, no, 8);
         ui.gap(card, actions, 9);
         ui.gap(content, card, 9);
     }
 
     private void answerFollowUp(Medicine medicine, FollowUpSchedule.Dose dose, boolean taken) {
-        FollowUpSchedule.Dose answered = store.answer(dose.key, taken, System.currentTimeMillis());
+        FollowUpSchedule.Dose answered = RingingService.mainAlarmRinging(dose.key) ? null
+                : store.answer(dose.key, taken, System.currentTimeMillis());
         if (answered == null) {
             message("Couldn’t update this follow-up.");
         } else if (taken) {

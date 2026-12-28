@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 final class FollowUpSchedule {
+    private static final long CONFIRMATION_DELAY_MS = 120_000;
     private static final long DELIVERY_GRACE_MS = 120_000;
     private static final long RETAIN_MS = 86_400_000;
 
@@ -38,10 +39,12 @@ final class FollowUpSchedule {
             return key + "/follow-up";
         }
 
+        boolean canAnswer(long now) {
+            return now >= mainAt + CONFIRMATION_DELAY_MS && now < dueAt && pending(now);
+        }
+
         Dose answer(boolean taken, long now) {
-            if (!pending(now) && !(taken && status == Status.SENT)) {
-                return null;
-            }
+            if (!canAnswer(now)) return null;
             return withStatus(taken ? Status.TAKEN : Status.NOT_TAKEN);
         }
 

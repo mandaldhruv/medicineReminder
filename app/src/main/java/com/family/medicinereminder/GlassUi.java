@@ -12,9 +12,13 @@ import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ImageSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
@@ -140,19 +144,41 @@ final class GlassUi {
             backgroundBottom = 0xFF4B563D;
             foreground = 0xFFFFF9F0;
             button.setSelected("selected".equals(kind));
+        } else if ("stop".equals(kind)) {
+            backgroundTop = 0xFF873E35;
+            backgroundBottom = 0xFF873E35;
+            foreground = 0xFFFFF9F0;
         } else if ("danger".equals(kind)) {
             foreground = danger;
         } else if ("flat".equals(kind)) {
             backgroundTop = Color.TRANSPARENT;
             backgroundBottom = Color.TRANSPARENT;
         }
-        int border = "flat".equals(kind) ? 0 : stroke;
+        int border = "flat".equals(kind) ? 0 : "stop".equals(kind) ? 0xFFAD6B5E : stroke;
         GradientDrawable fill = shape(backgroundTop, backgroundBottom, 15, border);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(dark ? 0x35E7DBC3 : 0x30566144),
                 fill, shape(Color.WHITE, Color.WHITE, 15, 0)));
         button.setTextColor(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled}, new int[0]},
                 new int[]{muted, foreground}));
         button.setOnClickListener(view -> action.run());
+        return button;
+    }
+
+    Button stopAlarm(Runnable action) {
+        Button button = button("Stop alarm", "stop", action);
+        button.setMinimumHeight(dp(54));
+        button.setMinHeight(dp(54));
+        button.setTextSize(17);
+        button.setTypeface(semibold);
+        Drawable speaker = activity.getDrawable(R.drawable.ic_sound_off);
+        if (speaker != null) {
+            speaker.setBounds(0, 0, dp(21), dp(21));
+            SpannableString label = new SpannableString("  Stop alarm");
+            label.setSpan(new ImageSpan(speaker, ImageSpan.ALIGN_BOTTOM), 0, 1,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            button.setText(label);
+        }
+        button.setContentDescription("Stop alarm");
         return button;
     }
 

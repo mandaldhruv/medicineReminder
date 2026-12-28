@@ -36,30 +36,24 @@ public final class RingingService extends Service {
     private String playingKey;
     private int playbackGeneration;
 
-    static boolean isRinging() {
-        return active != null && !active.ringing.isEmpty();
-    }
-
-    static int alarmCount() {
-        return active == null ? 0 : active.ringing.size();
-    }
-
-    static void silence() {
-        if (active != null) active.stopAll(false);
-    }
-
     static int revision() {
         return ringingRevision;
     }
 
-    static List<AlarmEvent> followUpAlarms() {
-        List<AlarmEvent> alarms = new ArrayList<>();
-        if (active != null) {
-            for (AlarmEvent alarm : active.ringing.values()) {
-                if (alarm.followUp != null) alarms.add(alarm);
-            }
+    static List<AlarmEvent> currentAlarms() {
+        return active == null ? java.util.Collections.emptyList() : new ArrayList<>(active.ringing.values());
+    }
+
+    static boolean mainAlarmRinging(String key) {
+        if (active == null) return false;
+        AlarmEvent alarm = active.ringing.get(key);
+        return alarm != null && alarm.followUp == null;
+    }
+
+    static void stopMainAlarms() {
+        for (AlarmEvent alarm : currentAlarms()) {
+            if (alarm.followUp == null) stopAlarm(alarm.key);
         }
-        return alarms;
     }
 
     static void stopAlarm(String key) {

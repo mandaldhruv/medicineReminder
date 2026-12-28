@@ -45,11 +45,18 @@ public final class ReminderScheduleTest {
         equal(followTime.toEpochMilli(), waiting.dueAt, "20-minute delay starts at main alarm time");
         equal(followTime, FollowUpSchedule.next(medicines, started.saved, ten.plusSeconds(1), UTC),
                 "pending follow-up is the next reminder");
-        FollowUpSchedule.Dose no = waiting.answer(false, ten.plusSeconds(1).toEpochMilli());
+        equal(null, waiting.answer(true, ten.toEpochMilli()), "Yes is blocked when the main alarm starts");
+        equal(null, waiting.answer(false, ten.plusSeconds(119).toEpochMilli()),
+                "No is blocked before the two-minute window");
+        equal(null, waiting.answer(true, ten.plusSeconds(120).toEpochMilli() - 1),
+                "Yes stays blocked until the exact two-minute boundary");
+        FollowUpSchedule.Dose no = waiting.answer(false, ten.plusSeconds(120).toEpochMilli());
         equal(FollowUpSchedule.Status.NOT_TAKEN, no.status, "No is recorded without canceling the follow-up");
         equal(followTime, FollowUpSchedule.next(medicines, Collections.singletonList(no), ten, UTC),
                 "No keeps the original due time");
         for (FollowUpSchedule.Dose unanswered : Arrays.asList(waiting, no)) {
+            equal(null, unanswered.answer(true, followTime.toEpochMilli()),
+                    "Yes is blocked once the follow-up is due");
             FollowUpSchedule.Delivery ringing = FollowUpSchedule.deliver(Collections.singletonList(unanswered),
                     Collections.emptyList(), followTime.toEpochMilli());
             equal(1, ringing.due.size(), "follow-up rings for No and no answer");
@@ -107,8 +114,18 @@ public final class ReminderScheduleTest {
         equal(2, alarms.size(), "0 minutes still includes both alarms");
         equal(false, alarms.get(0).key.equals(alarms.get(1).key), "0-minute alarms have different identities");
         FollowUpSchedule.Dose zeroDose = started.due.get(0);
-        equal(FollowUpSchedule.Status.TAKEN, zeroDose.answer(true, ten.toEpochMilli()).status,
-                "Yes can stop a 0-minute follow-up while it rings");
+        equal(null, zeroDose.answer(true, ten.toEpochMilli()), "0-minute follow-up has no confirmation window");
+        for (int delay : new int[]{1, 2}) {
+            Medicine early = followUpMedicine("Early", delay, LocalTime.of(10, 0));
+            List<ReminderSchedule.Occurrence> morning = ReminderSchedule.atInstant(
+                    Collections.singletonList(early), ten, UTC);
+            List<FollowUpSchedule.Dose> waiting = FollowUpSchedule.deliver(Collections.emptyList(),
+                    morning, ten.toEpochMilli()).saved;
+            long due = ten.plusSeconds(delay * 60L).toEpochMilli();
+            equal(false, waiting.get(0).canAnswer(due - 1), "short delay has no time to confirm");
+            equal(1, FollowUpSchedule.deliver(waiting, Collections.emptyList(), due).due.size(),
+                    "short follow-up keeps its chosen time");
+        }
 
         Medicine late = followUpMedicine("Late", 59, LocalTime.of(23, 45));
         Instant main = Instant.parse("2026-12-27T23:45:00Z");
