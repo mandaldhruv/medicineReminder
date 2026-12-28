@@ -35,7 +35,7 @@ $aligned = Join-Path $build 'aligned.apk'
 
 Invoke-Checked $aapt @('compile', '--dir', (Join-Path $source 'res'), '-o', $compiled)
 Invoke-Checked $aapt @('link', '-I', $platform, '--manifest', $manifestPath, '--java', $generated,
-    '--min-sdk-version', '26', '--target-sdk-version', '35', '--version-code', '3', '--version-name', '1.2',
+    '--min-sdk-version', '26', '--target-sdk-version', '35', '--version-code', '4', '--version-name', '1.3',
     '-o', $unsigned, $compiled)
 $javaFiles = @(Get-ChildItem -Recurse -File -Filter '*.java' -Path (Join-Path $source 'java'), $generated |
     Select-Object -ExpandProperty FullName)
